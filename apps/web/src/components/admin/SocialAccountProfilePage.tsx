@@ -20,6 +20,12 @@ import SocialGrowthSection from "@/components/admin/social-growth-section";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import {
+  InstagramCatalogFacebookCrosspost,
+  InstagramCatalogMetrics,
+  InstagramCatalogSavedFields,
+  InstagramCatalogSavedMedia,
+} from "./social-account-profile/InstagramCatalogPostDetails";
+import {
   Table,
   TableBody,
   TableCell,
@@ -12189,37 +12195,40 @@ export default function SocialAccountProfilePage({ platform, handle, activeTab }
                   {!catalogDetailLoading && !catalogDetailError && catalogDetail ? (
                     <div className="grid gap-6 lg:grid-cols-[1.1fr,0.9fr]">
                       <div className="space-y-5">
+                        {platform === "instagram" ? <InstagramCatalogMetrics detail={catalogDetail} /> : (
                         <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
                           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                             <div>
                               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Likes</p>
                               <p className="mt-1 text-lg font-semibold text-zinc-900">
-                                {platform === "instagram" ? formatInstagramCount(catalogDetail.saved_metrics?.likes) : formatDetailMetricValue(catalogDetail.saved_metrics?.likes)}
+                                {formatDetailMetricValue(catalogDetail.saved_metrics?.likes)}
                               </p>
                             </div>
                             <div>
-                              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-500">{platform === "instagram" ? INSTAGRAM_COUNT_LABELS.post : "Comments"}</p>
+                              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Comments</p>
                               <p className="mt-1 text-lg font-semibold text-zinc-900">
-                                {platform === "instagram" ? formatInstagramCount(catalogDetail.comment_counts?.post_reported_count) : formatDetailMetricValue(catalogDetail.saved_metrics?.comments_count)}
+                                {formatDetailMetricValue(catalogDetail.saved_metrics?.comments_count)}
                               </p>
                             </div>
                             <div>
                               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Views</p>
                               <p className="mt-1 text-lg font-semibold text-zinc-900">
-                                {platform === "instagram" ? formatInstagramCount(catalogDetail.saved_metrics?.views) : formatDetailMetricValue(catalogDetail.saved_metrics?.views)}
+                                {formatDetailMetricValue(catalogDetail.saved_metrics?.views)}
                               </p>
                             </div>
                             <div>
                               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Engagement</p>
                               <p className="mt-1 text-lg font-semibold text-zinc-900">
-                                {platform === "instagram" ? formatInstagramCount(catalogDetail.saved_metrics?.engagement) : formatDetailMetricValue(catalogDetail.saved_metrics?.engagement)}
+                                {formatDetailMetricValue(catalogDetail.saved_metrics?.engagement)}
                               </p>
                             </div>
                           </div>
                         </div>
+                        )}
 
                         {platform === "instagram" ? <InstagramCountComparison counts={catalogDetail.comment_counts} /> : null}
-                        {catalogDetail.facebook_crosspost?.comments_count ||
+                        {platform === "instagram" ? <InstagramCatalogFacebookCrosspost detail={catalogDetail} /> :
+                        catalogDetail.facebook_crosspost?.comments_count ||
                         catalogDetail.facebook_crosspost?.is_shared_to_fb != null ||
                         catalogDetail.comment_completeness?.external_facebook_comments ? (
                           <section className="rounded-2xl border border-zinc-200 bg-white p-4">
@@ -12229,9 +12238,9 @@ export default function SocialAccountProfilePage({ platform, handle, activeTab }
                                   Facebook Crosspost
                                 </h3>
                                 <p className="mt-2 text-sm leading-6 text-zinc-700">
-                                  {platform === "instagram" ? `${INSTAGRAM_COUNT_LABELS.facebook}: ${formatInstagramCount(catalogDetail.comment_counts?.facebook_count_observed_on_instagram)}` : `${formatInteger(catalogDetail.facebook_crosspost?.comments_count ?? catalogDetail.comment_completeness?.external_facebook_comments ?? 0)} comments from Facebook`}
+                                  {formatInteger(catalogDetail.facebook_crosspost?.comments_count ?? catalogDetail.comment_completeness?.external_facebook_comments ?? 0)} comments from Facebook
                                 </p>
-                                {platform !== "instagram" && (catalogDetail.comment_completeness?.instagram_fetchable_comments != null ||
+                                {(catalogDetail.comment_completeness?.instagram_fetchable_comments != null ||
                                 catalogDetail.comment_completeness?.saved_instagram_comments != null) ? (
                                   <p className="mt-1 text-xs leading-5 text-zinc-500">
                                     {formatInteger(catalogDetail.comment_completeness?.saved_instagram_comments ?? 0)} saved comments out of{" "}
@@ -12308,6 +12317,8 @@ export default function SocialAccountProfilePage({ platform, handle, activeTab }
                           </p>
                         </section>
 
+                        {platform === "instagram" ? <InstagramCatalogSavedMedia detail={catalogDetail} /> : null}
+
                         <section className="rounded-2xl border border-zinc-200 bg-white p-4">
                           <div className="flex items-center justify-between gap-3">
                             <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-zinc-500">Saved Discussion</h3>
@@ -12374,6 +12385,7 @@ export default function SocialAccountProfilePage({ platform, handle, activeTab }
                           </div>
                         </section>
 
+                        {platform === "instagram" ? <InstagramCatalogSavedFields detail={catalogDetail} /> : (
                         <section className="rounded-2xl border border-zinc-200 bg-white p-4">
                           <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-zinc-500">Saved Fields</h3>
                           <div className="mt-3 space-y-3 text-sm text-zinc-700">
@@ -12395,6 +12407,7 @@ export default function SocialAccountProfilePage({ platform, handle, activeTab }
                             </div>
                           </div>
                         </section>
+                        )}
 
                         <section className="rounded-2xl border border-zinc-200 bg-white p-4">
                           <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-zinc-500">Media URLs</h3>
