@@ -39,7 +39,7 @@ export const INSTAGRAM_BACKFILL_TASK_OPTIONS: ReadonlyArray<BackfillTaskOption> 
   {
     value: "post_details",
     label: "Post Details",
-    description: "Run after the listing pass to refresh saved Instagram post details and metrics.",
+    description: "Refresh available caption, tag, media, and engagement fields from individual posts after listing.",
   },
   {
     value: "comments",
@@ -57,8 +57,7 @@ export const INSTAGRAM_BACKFILL_DEFAULT_SELECTED_TASKS: CatalogBackfillSelectedT
   "comments",
   "media",
 ];
-// Logged-out v2 runs: the listing already supplies every post field, and logged-out
-// permalink details return an empty page, so Post Details stays off by default.
+// Post Details remains opt-in for logged-out v2 runs.
 export const INSTAGRAM_V2_PUBLIC_DEFAULT_SELECTED_TASKS: CatalogBackfillSelectedTask[] = ["comments", "media"];
 export const TIKTOK_BACKFILL_DEFAULT_SELECTED_TASKS: CatalogBackfillSelectedTask[] = [
   "post_details",
