@@ -102,7 +102,13 @@ export default function GameGallery() {
     >
       <section className="mx-auto max-w-6xl">
         <header className="mb-10 text-center">
-          <h1 className="font-serif text-4xl tracking-tight text-zinc-900 dark:text-zinc-100" {...buildTypographyDataAttributes({ area: "user-frontend", pageKey: "hub", instanceKey: "game-grid", role: "pageTitle" })}>Pick a game</h1>
+          <h1
+            className="text-4xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100"
+            style={{ fontFamily: '"Novecento Slab", serif' }}
+            {...buildTypographyDataAttributes({ area: "user-frontend", pageKey: "hub", instanceKey: "game-grid", role: "pageTitle" })}
+          >
+            Pick a game
+          </h1>
           <p className="mt-2 text-zinc-600 dark:text-zinc-400">
             Daily puzzles and prototypes. Surveys now live on the Surveys tab. More coming soon.
           </p>
