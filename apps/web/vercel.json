@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "codex/on-demand-verification": false, "main": false } },
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm install --global corepack@0.36.0 && export PATH=\"$(npm prefix --global)/bin:$PATH\" && corepack --version && test \"$(corepack --version)\" = \"0.36.0\" && corepack enable && corepack prepare pnpm@11.28.9 --activate && pnpm install --frozen-lockfile",
   "crons": [
