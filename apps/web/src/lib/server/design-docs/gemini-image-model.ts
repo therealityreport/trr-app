@@ -1,6 +1,6 @@
 const DEFAULT_GEMINI_IMAGE_MODELS = {
-  flash: "gemini-3.1-flash-image-preview",
-  pro: "gemini-3-pro-image-preview",
+  flash: "gemini-3.1-flash-image",
+  pro: "gemini-3-pro-image",
 } as const;
 
 const GEMINI_IMAGE_MODEL_ENV_KEYS = {
@@ -15,5 +15,5 @@ export function resolveGeminiImageModel(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const configuredModel = env[GEMINI_IMAGE_MODEL_ENV_KEYS[modelVariant]]?.trim();
-  return configuredModel || DEFAULT_GEMINI_IMAGE_MODELS[modelVariant];
+  return configuredModel?.replace(/-image-preview$/, "-image") || DEFAULT_GEMINI_IMAGE_MODELS[modelVariant];
 }

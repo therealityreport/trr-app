@@ -22,7 +22,7 @@ const TABS: TabOption[] = [
   { id: "original", label: "Original (NYT Reference)", shortLabel: "Original", isAI: false },
   { id: "gemini-flash", label: "Gemini 3.1 Flash Image", shortLabel: "Flash", isAI: true },
   { id: "gemini-pro", label: "Gemini 3 Pro Image", shortLabel: "Pro", isAI: true },
-  { id: "gpt-image", label: "GPT Image 1", shortLabel: "GPT", isAI: true },
+  { id: "gpt-image", label: "GPT Image 2", shortLabel: "GPT", isAI: true },
 ];
 
 interface PromptEntry {

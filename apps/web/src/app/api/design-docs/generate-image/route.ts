@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { requestAiGateway } from "@/lib/server/design-docs/ai-gateway";
 import { requireAdmin } from "@/lib/server/auth";
 import {
   type GeminiModelVariant,
@@ -10,9 +11,6 @@ import {
 /*  Design Docs — AI Image Generation API                              */
 /*  Generates icons/illustrations via Gemini or GPT image models       */
 /* ------------------------------------------------------------------ */
-
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY ?? "";
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? "";
 
 type ModelId =
   | "gemini-flash"
@@ -31,66 +29,26 @@ async function generateWithGemini(
 ): Promise<string> {
   const model = resolveGeminiImageModel(modelVariant);
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [{ text: prompt }],
-        },
-      ],
-      generationConfig: {
-        responseModalities: ["TEXT", "IMAGE"],
-      },
-    }),
+  const data = await requestAiGateway("chat/completions", {
+    model: model.startsWith("google/") ? model : `google/${model}`,
+    messages: [{ role: "user", content: prompt }],
+    modalities: ["text", "image"],
   });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Gemini ${modelVariant} error ${res.status}: ${err}`);
+  const url = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
+  if (typeof url !== "string" || !url.startsWith("data:image/")) {
+    throw new Error("No image in Gemini response");
   }
-
-  const data = await res.json();
-
-  // Extract image from response
-  const candidates = data.candidates ?? [];
-  for (const candidate of candidates) {
-    const parts = candidate.content?.parts ?? [];
-    for (const part of parts) {
-      if (part.inlineData?.mimeType?.startsWith("image/")) {
-        return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-      }
-    }
-  }
-
-  throw new Error("No image in Gemini response");
+  return url;
 }
 
 async function generateWithGPT(prompt: string): Promise<string> {
-  const res = await fetch("https://api.openai.com/v1/images/generations", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${OPENAI_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-image-1",
-      prompt,
-      n: 1,
-      size: "1024x1024",
-      quality: "medium",
-    }),
+  const data = await requestAiGateway("images/generations", {
+    model: "openai/gpt-image-2",
+    prompt,
+    n: 1,
+    size: "1024x1024",
+    quality: "medium",
   });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`GPT Image error ${res.status}: ${err}`);
-  }
-
-  const data = await res.json();
   const b64 = data.data?.[0]?.b64_json;
   if (b64) {
     return `data:image/png;base64,${b64}`;
@@ -127,32 +85,14 @@ export async function POST(req: NextRequest) {
 
     switch (model) {
       case "gemini-flash":
-        if (!GEMINI_API_KEY) {
-          return NextResponse.json(
-            { error: "GEMINI_API_KEY not configured" },
-            { status: 500 },
-          );
-        }
         imageUrl = await generateWithGemini(prompt, "flash");
         break;
 
       case "gemini-pro":
-        if (!GEMINI_API_KEY) {
-          return NextResponse.json(
-            { error: "GEMINI_API_KEY not configured" },
-            { status: 500 },
-          );
-        }
         imageUrl = await generateWithGemini(prompt, "pro");
         break;
 
       case "gpt-image":
-        if (!OPENAI_API_KEY) {
-          return NextResponse.json(
-            { error: "OPENAI_API_KEY not configured" },
-            { status: 500 },
-          );
-        }
         imageUrl = await generateWithGPT(prompt);
         break;
 

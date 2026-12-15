@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { requestAiGateway } from "@/lib/server/design-docs/ai-gateway";
 import { requireAdmin } from "@/lib/server/auth";
 import { fetchSafeImage, MAX_IMAGE_BYTES, SafeImageFetchError } from "@/lib/server/safe-image-fetch";
 
@@ -9,8 +10,6 @@ export const runtime = "nodejs";
 /*  Design Docs — Gemini Image Understanding API                       */
 /*  Analyzes a reference image and returns a detailed recreation prompt */
 /* ------------------------------------------------------------------ */
-
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY ?? "";
 
 const SYSTEM_PROMPT =
   "You are a design system analyst. Describe this image in precise detail suitable as a prompt for an AI image generator. Include: exact art style (flat, 3D, sketch, etc.), composition and layout, all colors with hex values where identifiable, shapes and geometric elements, textures and gradients, typography style if present, mood and atmosphere, and any distinctive design elements. Be specific enough that another AI model could recreate this image faithfully. Output ONLY the prompt text, no preamble.";
@@ -74,13 +73,6 @@ export async function POST(req: NextRequest) {
   try {
     await requireAdmin(req);
 
-    if (!GEMINI_API_KEY) {
-      return NextResponse.json(
-        { error: "GEMINI_API_KEY not configured" },
-        { status: 500 },
-      );
-    }
-
     const body = (await req.json()) as AnalyzeRequest;
     const { imageUrl, imageBase64 } = body;
 
@@ -91,99 +83,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Resolve the image to inline base64 for the Gemini API
-    let base64: string;
-    let mimeType: string;
-
-    if (imageBase64) {
-      const parsed = parseDataUrl(imageBase64);
-      base64 = parsed.base64;
-      mimeType = parsed.mimeType;
-    } else {
-      const fetched = await fetchImageAsBase64(imageUrl!);
-      base64 = fetched.base64;
-      mimeType = fetched.mimeType;
-
-      // Gemini doesn't support SVG — fall back to sending it as text description
-      if (mimeType === "image/svg+xml") {
-        const svgText = Buffer.from(base64, "base64").toString("utf-8");
-        // Use Gemini text-only to analyze the SVG markup
-        const textUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`;
-        const textRes = await fetch(textUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: `${SYSTEM_PROMPT}\n\nHere is the SVG source code of the image to analyze:\n\n${svgText}`,
-              }],
-            }],
-            generationConfig: { temperature: 0.3, maxOutputTokens: 2048 },
-          }),
-        });
-        if (!textRes.ok) {
-          const err = await textRes.text();
-          throw new Error(`Gemini SVG analysis error ${textRes.status}: ${err}`);
-        }
-        const textData = await textRes.json();
-        const candidates = textData.candidates ?? [];
-        for (const candidate of candidates) {
-          for (const part of (candidate.content?.parts ?? [])) {
-            if (part.text) {
-              return NextResponse.json({ prompt: part.text.trim() });
-            }
-          }
-        }
-        throw new Error("No text response from Gemini SVG analysis");
-      }
-    }
-
-    // Call Gemini 2.5 Flash for image understanding
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`;
-
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: SYSTEM_PROMPT },
-              {
-                inlineData: {
-                  mimeType,
-                  data: base64,
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 2048,
-        },
-      }),
+    const { base64, mimeType } = imageBase64
+      ? parseDataUrl(imageBase64)
+      : await fetchImageAsBase64(imageUrl!);
+    const content = mimeType === "image/svg+xml"
+      ? `${SYSTEM_PROMPT}\n\nSVG source:\n${Buffer.from(base64, "base64").toString("utf-8")}`
+      : [
+          { type: "text", text: SYSTEM_PROMPT },
+          { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64}` } },
+        ];
+    const data = await requestAiGateway("chat/completions", {
+      model: "google/gemini-2.5-flash",
+      messages: [{ role: "user", content }],
+      temperature: 0.3,
+      max_tokens: 2048,
     });
-
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Gemini analysis error ${res.status}: ${err}`);
-    }
-
-    const data = await res.json();
-
-    // Extract the text response
-    const candidates = data.candidates ?? [];
-    for (const candidate of candidates) {
-      const parts = candidate.content?.parts ?? [];
-      for (const part of parts) {
-        if (part.text) {
-          return NextResponse.json({ prompt: part.text.trim() });
-        }
-      }
-    }
-
-    throw new Error("No text response from Gemini analysis");
+    const prompt = data.choices?.[0]?.message?.content;
+    if (typeof prompt !== "string" || !prompt.trim()) throw new Error("No analysis returned");
+    return NextResponse.json({ prompt: prompt.trim() });
   } catch (err) {
     const status = adminErrorStatus(err);
     const message = err instanceof SafeImageFetchError || status === 401 || status === 403 || status === 413 || status === 415
