@@ -23,6 +23,7 @@ import {
   AdminCommentThread,
   type AdminCommentThreadItem,
 } from "@/components/admin/comments/AdminCommentThread";
+import RedditDiscussionAnalysis from "@/components/admin/RedditDiscussionAnalysis";
 import RedditCapturePanel from "@/components/admin/RedditCapturePanel";
 import RedditAdminShell from "@/components/admin/RedditAdminShell";
 import { buildSeasonSocialBreadcrumb } from "@/lib/admin/admin-breadcrumbs";
@@ -212,6 +213,7 @@ const buildRedditCommentThreadItems = (comments: RedditPostComment[]): AdminComm
 };
 
 interface PostContext {
+  showId: string;
   communityId: string;
   seasonId: string;
   seasonNumber: number;
@@ -920,6 +922,7 @@ function AdminRedditPostDetailsPageContent() {
 
       setResolverStage("finalizing");
       setContext({
+        showId: selectedCommunity.trr_show_id,
         communityId: selectedCommunity.id,
         seasonId: resolvedSeason.id,
         seasonNumber: resolvedSeason.season_number,
@@ -981,7 +984,9 @@ function AdminRedditPostDetailsPageContent() {
         season_id: context.seasonId,
       });
       const commentsLimit = toInt(queryCommentsLimit);
-      if (commentsLimit) paramsObj.set("comments_limit", String(commentsLimit));
+      if (commentsLimit || context.containerKey.startsWith("episode-")) {
+        paramsObj.set("comments_limit", String(commentsLimit || 500));
+      }
       const response = await fetchAdminJsonWithTimeout<{
         post?: RedditPostDetailsPayload;
         error?: string;
@@ -1611,6 +1616,17 @@ function AdminRedditPostDetailsPageContent() {
             </button>
           </div>
         )}
+
+        {context && post && user && hasAccess && !loading && !contextLoading &&
+          context.containerKey.startsWith("episode-") &&
+          context.postId.replace(/^t3_/i, "") === post.reddit_post_id.replace(/^t3_/i, "") && (
+            <RedditDiscussionAnalysis
+              key={`${context.communityId}:${context.seasonId}:${context.containerKey}:${context.postId}`}
+              context={context}
+              post={post}
+              user={user}
+            />
+          )}
 
         {context && (
           <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
