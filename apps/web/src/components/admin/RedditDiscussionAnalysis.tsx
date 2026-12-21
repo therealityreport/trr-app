@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fetchAdminWithAuth, type ClientAuthOptions } from "@/lib/admin/client-auth";
 import { loadEpisode, type DiscussionPost } from "@/lib/admin/reddit-episode-sentiment";
 import { analyze } from "@/lib/admin/reddit-comment-tone";
+import { LiveSnapshot } from "./RedditLiveReport";
 import { RedditSentimentReport } from "./RedditSentimentReport";
 
 type Scope = {
@@ -26,7 +27,12 @@ type Post = {
 type Cast = { full_name?: string; cast_member_name?: string };
 type Result = Awaited<ReturnType<typeof loadEpisode>>;
 
-export default function RedditDiscussionAnalysis({
+export default function RedditDiscussionAnalysis(props: Parameters<typeof StandardDiscussion>[0]) {
+  if (props.post.reddit_post_id.replace(/^t3_/i, "") === "1ypsr7v") return <LiveSnapshot />;
+  return <StandardDiscussion {...props} />;
+}
+
+function StandardDiscussion({
   context,
   post,
   user,
