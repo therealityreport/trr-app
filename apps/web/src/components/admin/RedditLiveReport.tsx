@@ -265,6 +265,187 @@ function AspectRows({ score, mode }: { score: Scores; mode: Mode }) {
     </>
   );
 }
+const minute = 60_000;
+const clock = (at: number) =>
+  new Date(at).toLocaleTimeString("en-US", {
+    timeZone: "America/New_York",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+type WindowRange = { start: number; end: number };
+function DiscussionWindows({
+  comments,
+  air,
+  captured,
+  onSelect,
+}: {
+  comments: Row[];
+  air: number;
+  captured: number;
+  onSelect: (range: WindowRange) => void;
+}) {
+  const [hover, setHover] = useState<string | null>(null);
+  const stamps = comments
+    .filter((c) => !c.skip)
+    .map((c) => Date.parse(c.created_at_utc));
+  // This S11E11 premiere runs 8–9 pm ET, four hours before local midnight.
+  const windows = [
+    {
+      title: "Live episode",
+      offset: -30,
+      length: 120,
+      step: 5,
+      labels: ["7:30 pm", "8 pm", "8:30 pm", "9 pm", "9:30 pm"],
+      description: "30 minutes before and after the broadcast",
+    },
+    {
+      title: "Premiere night",
+      offset: -30,
+      length: 270,
+      step: 10,
+      labels: ["7:30 pm", "9 pm", "10:30 pm", "Midnight"],
+      description: "From the pre-show discussion to midnight",
+    },
+    {
+      title: "Peacock Watchers",
+      offset: 240,
+      length: 1440,
+      step: 60,
+      labels: ["12 am", "6 am", "Noon", "6 pm", "12 am"],
+      description:
+        "Next-day comments. Reddit does not identify the viewing platform.",
+    },
+  ];
+  return (
+    <div className={s.windows}>
+      <p>
+        These three views include all text comments in each time window,
+        regardless of the period filter. Times are Eastern. The live episode is
+        part of premiere night.
+      </p>
+      {windows.map((w) => {
+        const start = air + w.offset * minute,
+          end = start + w.length * minute;
+        const bars = Array.from({ length: w.length / w.step }, (_, i) => {
+          const from = start + i * w.step * minute,
+            to = from + w.step * minute;
+          const count = stamps.filter(
+            (t) => t >= from && t < to && t <= captured,
+          ).length;
+          return {
+            from,
+            to,
+            count,
+            missing: from >= captured,
+            partial: from < captured && to > captured,
+          };
+        });
+        const peak = bars.reduce((best, b) =>
+          b.count > best.count ? b : best,
+        );
+        const total = bars.reduce((sum, b) => sum + b.count, 0);
+        const selected = bars.find((b) => w.title + b.from === hover) ?? peak;
+        const label = (b: typeof peak) =>
+          clock(b.from) +
+          " – " +
+          clock(b.partial ? captured : b.to) +
+          " · " +
+          (b.missing
+            ? "Not collected"
+            : b.count +
+              " " +
+              (b.count === 1 ? "comment" : "comments") +
+              (b.partial ? " (partial)" : ""));
+        return (
+          <div className={s.window} key={w.title}>
+            <div className={s.headline}>
+              <h4>{w.title}</h4>
+              <button
+                disabled={!total}
+                onClick={() =>
+                  onSelect({ start, end: Math.min(end, captured) })
+                }
+              >
+                {total} comments →
+              </button>
+            </div>
+            <p>
+              {time(start)} – {clock(end)} ·{" "}
+              {w.step === 60 ? "Hourly" : w.step + "-minute"} counts
+            </p>
+            <p>{w.description}</p>
+            <div
+              className={s.plot}
+              onMouseLeave={() => setHover(null)}
+              onBlur={() => setHover(null)}
+            >
+              {bars.map((b) => (
+                <button
+                  key={b.from}
+                  className={
+                    b.missing ? s.unseen : b.partial ? s.partial : undefined
+                  }
+                  aria-label={label(b)}
+                  title={label(b)}
+                  aria-disabled={!b.count}
+                  onFocus={() => setHover(w.title + b.from)}
+                  onMouseEnter={() => setHover(w.title + b.from)}
+                  onClick={() => {
+                    if (b.count)
+                      onSelect({
+                        start: b.from,
+                        end: Math.min(b.to, captured),
+                      });
+                  }}
+                >
+                  {!b.missing && (
+                    <span
+                      style={{
+                        height: b.count
+                          ? Math.max(
+                              3,
+                              (b.count / Math.max(1, peak.count)) * 100,
+                            ) + "%"
+                          : "0",
+                        background:
+                          b.from >= air && b.from < air + 60 * minute
+                            ? "#087768"
+                            : "#8497ac",
+                      }}
+                    />
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className={s.ticks}>
+              {w.labels.map((x, i) => (
+                <span key={i}>{x}</span>
+              ))}
+            </div>
+            <div className={s.readout} aria-live="polite">
+              {selected === peak && peak.count > 0 ? "Peak · " : ""}
+              {label(selected)}
+            </div>
+            {w.offset < 0 && (
+              <p>
+                <span className={s.liveKey} /> On air · 8–9 pm ET
+              </p>
+            )}
+            {captured < end && (
+              <p>
+                {captured <= start
+                  ? "This period was not collected."
+                  : "Partial coverage through " +
+                    time(captured) +
+                    " ET. Stripes mark uncollected time."}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 export function RedditLiveReport({ data }: { data: Report }) {
   const [period, periodTo] = useState("main"),
     [review, reviewTo] = useState(false),
@@ -275,6 +456,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
     [side, pick] = useState(""),
     [scene, sceneTo] = useState(""),
     [interval, focusTime] = useState(""),
+    [windowRange, setWindowRange] = useState<WindowRange | null>(null),
     [limit, more] = useState(15),
     [sort, sortBy] = useState("best"),
     [wide, expand] = useState(false);
@@ -331,7 +513,16 @@ export function RedditLiveReport({ data }: { data: Report }) {
       ) && list.some((j) => stance(j) === "criticize" && j.target !== "General")
     );
   };
-  const matches = rows
+  const matches = (
+    windowRange
+      ? data.comments.filter(
+          (c) =>
+            !c.skip &&
+            Date.parse(c.created_at_utc) >= windowRange.start &&
+            Date.parse(c.created_at_utc) < windowRange.end,
+        )
+      : rows
+  )
     .filter(
       (c) =>
         (!interval || bucket(c) === interval) &&
@@ -362,6 +553,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
     filter("");
     pick("");
     focusTime("");
+    setWindowRange(null);
     sceneTo("");
     more(15);
   }
@@ -716,6 +908,14 @@ export function RedditLiveReport({ data }: { data: Report }) {
           Ten-minute intervals with comments, Eastern time. Select a bar to read
           that interval. Scene matches are estimates from the discussion.
         </p>
+        <h4>
+          Discussion overview ·{" "}
+          {period === "all"
+            ? "Entire thread"
+            : period === "pre"
+              ? "Before premiere"
+              : "From premiere"}
+        </h4>
         <div className={s.chart}>
           {bins.map(([x, count]) => (
             <button
@@ -734,6 +934,17 @@ export function RedditLiveReport({ data }: { data: Report }) {
             {time(+bins[bins.length - 1][0])}
           </p>
         )}
+        <DiscussionWindows
+          comments={data.comments}
+          air={Date.parse(a.start)}
+          captured={a.captured * 1000}
+          onSelect={(range) => {
+            evidence();
+            setWindowRange(range);
+            sortBy("time");
+          }}
+        />
+        <h4>Scenes discussed</h4>
         <div className={s.controls}>
           {topics.map(([x, num]) => (
             <button key={x} onClick={() => evidence("", "", "", x)}>
@@ -758,7 +969,10 @@ export function RedditLiveReport({ data }: { data: Report }) {
             onChange={(e) => filter(e.target.value)}
           >
             <option value="">All subjects</option>
-            {names.map((n) => (
+            {(windowRange
+              ? Object.keys(data.metrics[review ? "all_review" : "all_model"])
+              : names
+            ).map((n) => (
               <option key={n}>{n}</option>
             ))}
           </select>
@@ -789,6 +1003,12 @@ export function RedditLiveReport({ data }: { data: Report }) {
           </select>
           <button onClick={reset}>Clear filters</button>
         </div>
+        {windowRange && (
+          <p>
+            {time(windowRange.start)} – {time(windowRange.end)} ET ·{" "}
+            <a href="#timeline">Back to timeline ↑</a>
+          </p>
+        )}
         {interval && time(+interval)} {clean(scene)}
         {matches.slice(0, limit).map((c) => {
           const parent = c.parent_comment_id && texts.get(c.parent_comment_id);
