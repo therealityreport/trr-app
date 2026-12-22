@@ -228,6 +228,7 @@ export type SocialAccountProfileSeasonBucket = {
 export type SocialAccountFacebookCrosspost = {
   comments_count?: number | null;
   likes_count?: number | null;
+  plays_count?: number | null;
   is_shared_to_fb?: boolean | null;
   post_id?: string | null;
   post_url?: string | null;
@@ -924,6 +925,43 @@ export type SocialAccountCatalogPost = SocialAccountProfilePost & {
 
 export type CatalogBackfillSelectedTask = "post_details" | "comments" | "media";
 
+export type InstagramCatalogMetricObservation = {
+  value: number | null;
+  source?: string | null;
+  observed_at?: string | null;
+};
+
+type InstagramCatalogMetric =
+  | "likes"
+  | "comments_count"
+  | "views"
+  | "video_play_count"
+  | "ig_play_count"
+  | "media_repost_count"
+  | "share_count"
+  | "fb_like_count"
+  | "fb_play_count"
+  | "fb_comment_count";
+
+type InstagramCatalogDetailGroup = Record<string, unknown> | unknown[];
+
+type InstagramCatalogDetails = {
+  caption?: InstagramCatalogDetailGroup | null;
+  people?: InstagramCatalogDetailGroup | null;
+  topics?: InstagramCatalogDetailGroup | null;
+  labels?: InstagramCatalogDetailGroup | null;
+  location?: InstagramCatalogDetailGroup | null;
+  sponsorship?: InstagramCatalogDetailGroup | null;
+  source?: InstagramCatalogDetailGroup | null;
+  media?: InstagramCatalogDetailGroup | null;
+  music?: InstagramCatalogDetailGroup | null;
+  source_flags?: Record<string, unknown> | null;
+  assets?: InstagramCatalogDetailGroup | null;
+  metrics?: Partial<Record<InstagramCatalogMetric, InstagramCatalogMetricObservation>> | null;
+  previews?: InstagramCatalogDetailGroup | null;
+  unknowns?: Record<string, unknown> | null;
+};
+
 export type SocialAccountCatalogPostDetail = {
   comment_counts?: InstagramCommentCounts | null;
   platform: SocialPlatformSlug;
@@ -958,6 +996,13 @@ export type SocialAccountCatalogPostDetail = {
   media_mirror_status?: Record<string, unknown> | null;
   media_mirror_last_job_id?: string | null;
   post_status?: Record<string, unknown> | null;
+  caption_metadata?: Record<string, unknown> | null;
+  owner?: Record<string, unknown> | null;
+  location?: Record<string, unknown> | null;
+  media?: Record<string, unknown> | null;
+  flags?: Record<string, unknown> | null;
+  post_details?: InstagramCatalogDetails | null;
+  file_metadata?: Record<string, Record<string, unknown>> | null;
   stats?: Record<string, number | null> | null;
   saved_metrics?: Record<string, number | null> | null;
   facebook_crosspost?: SocialAccountFacebookCrosspost | null;
