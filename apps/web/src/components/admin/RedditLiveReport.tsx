@@ -125,34 +125,98 @@ function Bar({ scores }: { scores: Scores }) {
 }
 function Rates({ subject }: { subject: Subject }) {
   return (
-    <div className={s.scroll}>
-      <table>
-        <thead>
-          <tr>
-            <th>Support share</th>
-            <th>Named · all</th>
-            <th>Named · sides</th>
-            <th>Incl. implied · all</th>
-            <th>Incl. implied · sides</th>
-          </tr>
-        </thead>
-        <tbody>
-          {modesList.map((k) => (
-            <tr key={k}>
-              <th>{modes[k]}</th>
-              {[subject.direct, subject.inclusive].map((v, i) => (
-                <td key={i} colSpan={2}>
-                  <span className={s.pair}>
-                    <b>{pct(v[k].defense_rate_all)}</b>
-                    <b>{pct(v[k].defense_rate_sides)}</b>
-                  </span>
-                </td>
-              ))}
+    <div className={s.rateGrid}>
+      {(["direct", "inclusive"] as const).map((scope) => (
+        <table key={scope}>
+          <caption>
+            {scope === "direct" ? "Named directly" : "Named or implied"}
+          </caption>
+          <thead>
+            <tr>
+              <th>Weighting</th>
+              <th>All mentions</th>
+              <th>Clear sides</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {modesList.map((k) => (
+              <tr key={k}>
+                <th scope="row">{modes[k]}</th>
+                <td>{pct(subject[scope][k].defense_rate_all)}</td>
+                <td>{pct(subject[scope][k].defense_rate_sides)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
     </div>
+  );
+}
+const titleCase = (key: string) =>
+  clean(key).replace(/^./, (c) => c.toUpperCase());
+const authors = (n: number) => n + " " + (n === 1 ? "author" : "authors");
+function AspectRows({ score, mode }: { score: Scores; mode: Mode }) {
+  const entries = Object.entries(score.aspects).sort(
+    (a, b) => b[1].known_authors - a[1].known_authors,
+  );
+  return (
+    <>
+      {entries.length === 0 && <p>No aspect ratings in this period.</p>}
+      {entries.map(([k, d]) => {
+        const mean = d.mean ?? 0;
+        return (
+          <details key={k}>
+            <summary className={s.aspect}>
+              <span>
+                {titleCase(k)}
+                <span className={s.sample}>{authors(d.known_authors)}</span>
+              </span>
+              {d.mean === null ? (
+                <span className={s.sample}>Too few ratings</span>
+              ) : (
+                <span className={s.axis}>
+                  <i
+                    style={{
+                      left: 50 + Math.min(0, mean) / 2 + "%",
+                      width: Math.abs(mean) / 2 + "%",
+                      background: mean < 0 ? "#ce5c4b" : "#087768",
+                    }}
+                  />
+                </span>
+              )}
+              <b
+                className={
+                  mean < 0 ? s.criticize : mean > 0 ? s.defend : undefined
+                }
+              >
+                {signed(d.mean)}
+              </b>
+            </summary>
+            <div className={s.distribution}>
+              <b>Rating</b>
+              <b>
+                {mode === "raw"
+                  ? "Comments"
+                  : mode === "weighted"
+                    ? "Vote weight"
+                    : "Author weight"}
+              </b>
+            </div>
+            {Object.entries(d.distribution)
+              .sort(([a], [b]) => Number(a) - Number(b))
+              .map(([x, num]) => (
+                <div className={s.distribution} key={x}>
+                  <span>
+                    {Number(x) > 0 ? "+" : ""}
+                    {x}
+                  </span>
+                  <strong>{+num.toFixed(2)}</strong>
+                </div>
+              ))}
+          </details>
+        );
+      })}
+    </>
   );
 }
 export function RedditLiveReport({ data }: { data: Report }) {
@@ -448,48 +512,120 @@ export function RedditLiveReport({ data }: { data: Report }) {
         </p>
       </section>
       {target && (
-        <section id="detail">
-          <small>Subject profile</small>
-          <h2>{name}</h2>
+        <section id="detail" className={s.profile}>
+          <div className={s.headline}>
+            <div>
+              <small>Subject profile</small>
+              <h2>{name}</h2>
+            </div>
+            <select
+              aria-label="Profile subject"
+              value={name}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {names.map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </div>
           <p>
             {v.mentions} mentions · {v.known_authors} known authors ·{" "}
-            {v.rejected_mentions} negatively scored comments
+            {v.rejected_mentions} comments below zero
           </p>
-          <Rates subject={target} />
-          <div className={s.controls}>
+          <div className={s.headline}>
+            <h4>Support for {name}</h4>
+            <select
+              aria-label="Profile weighting"
+              value={mode}
+              onChange={(e) => modeTo(e.target.value as Mode)}
+            >
+              {modesList.map((k) => (
+                <option key={k} value={k}>
+                  {modes[k]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className={s.rates}>
+            {[false, true].map((sides) => (
+              <div key={String(sides)}>
+                <strong>
+                  {pct(
+                    sides ? score.defense_rate_sides : score.defense_rate_all,
+                  )}
+                </strong>
+                <span>{sides ? "of clear positions" : "of all mentions"}</span>
+                {mode === "raw" && (
+                  <span>
+                    {score.stance_counts.defend} of{" "}
+                    {sides
+                      ? score.stance_counts.defend +
+                        score.stance_counts.criticize
+                      : v.mentions}{" "}
+                    comments
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+          <p>
+            Includes named and implied mentions. Clear positions count only
+            support and criticism.
+          </p>
+          <details className={s.compare}>
+            <summary>Compare all weights and mention types</summary>
+            <Rates subject={target} />
+          </details>
+          <div className={s.stances}>
             {Object.entries(v.raw.stance_counts).map(([k, num]) => (
               <button key={k} onClick={() => evidence(name, k)}>
-                {labels[k]} · {num}
+                <span>{labels[k]}</span>
+                <strong>{num}</strong>
               </button>
             ))}
           </div>
-          <div className={s.grid}>
+          <div className={s.columns}>
             <div>
               <h4>What viewers judged</h4>
-              {Object.entries(score.aspects).map(([k, d]) => (
-                <details key={k}>
-                  <summary>
-                    {clean(k)}　{signed(d.mean)} · {d.known_authors} authors
-                  </summary>
-                  {Object.entries(d.distribution).map(([x, num]) => (
-                    <span key={x}>
-                      {x} points × {+num.toFixed(2)}　
-                    </span>
-                  ))}
-                </details>
-              ))}
+              <p>−100 to +100 · {modes[mode]} · 5 authors minimum</p>
+              <AspectRows key={name + mode} score={score} mode={mode} />
             </div>
             <div>
-              <h4>In the same comments</h4>
-              <p>
-                {counter.length
-                  ? "While supporting " +
-                    name +
-                    ", viewers criticized " +
-                    counter.map(([n, num]) => n + " (" + num + ")").join(", ") +
-                    "."
-                  : "No paired support and criticism found."}
-              </p>
+              <h4>Who drew criticism?</h4>
+              {counter.length ? (
+                <>
+                  <p>
+                    In comments supporting {name}. One comment can criticize
+                    several subjects.
+                  </p>
+                  {counter.slice(0, 5).map(([n, count]) => (
+                    <div className={s.rank} key={n}>
+                      <span>{n === "Group" ? "The group" : n}</span>
+                      <span>
+                        <i style={{ width: pct(count / counter[0][1]) }} />
+                      </span>
+                      <b>{count}</b>
+                    </div>
+                  ))}
+                  {counter.length > 5 && (
+                    <details>
+                      <summary>Show {counter.length - 5} more</summary>
+                      {counter.slice(5).map(([n, count]) => (
+                        <div className={s.distribution} key={n}>
+                          <span>{n}</span>
+                          <b>{count}</b>
+                        </div>
+                      ))}
+                    </details>
+                  )}
+                  <button onClick={() => evidence(name, "paired")}>
+                    Read paired comments →
+                  </button>
+                </>
+              ) : (
+                <p>No paired support and criticism found.</p>
+              )}
+              <h4>How viewers reacted</h4>
               {(
                 [
                   "emotions",
@@ -498,23 +634,33 @@ export function RedditLiveReport({ data }: { data: Report }) {
                   "conflict",
                   "conversation",
                 ] as const
-              ).map((k) => (
-                <p key={k}>
-                  <b>{clean(k)}　</b>
-                  {tally(
-                    about
-                      .filter((j) => j.attribution !== "unresolved")
-                      .flatMap((j) => j[k])
-                      .filter(
-                        (x) =>
-                          !["other", "none", "subject", "unclear"].includes(x),
-                      ),
-                  )
-                    .slice(0, 4)
-                    .map(([x, num]) => clean(x) + " " + num)
-                    .join(" · ") || "—"}
-                </p>
-              ))}
+              ).map((k) => {
+                const values = tally(
+                  about
+                    .filter((j) => j.attribution !== "unresolved")
+                    .flatMap((j) => j[k])
+                    .filter(
+                      (x) =>
+                        !["other", "none", "subject", "unclear"].includes(x),
+                    ),
+                );
+                return values.length ? (
+                  <details key={k} className={s.reaction}>
+                    <summary>
+                      <span>{titleCase(k)}</span>
+                      <b>
+                        {titleCase(values[0][0])} · {values[0][1]}
+                      </b>
+                    </summary>
+                    {values.map(([x, n]) => (
+                      <div className={s.distribution} key={x}>
+                        <span>{titleCase(x)}</span>
+                        <b>{n}</b>
+                      </div>
+                    ))}
+                  </details>
+                ) : null;
+              })}
             </div>
           </div>
           <button onClick={() => evidence(name)}>Read {name} comments →</button>
