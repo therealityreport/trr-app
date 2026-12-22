@@ -283,6 +283,12 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
               {!p.title && p.truncated ? "…" : ""}
             </h3>
             {p.reported != null && <p>{fmt(p.reported)} reported comments</p>}
+            {p.verifiedCounts && (
+              <p>
+                Follow-up verified {fmt(p.verifiedCounts.comments)} top-level comments and{" "}
+                {fmt(p.verifiedCounts.replies)} replies.
+              </p>
+            )}
             {p.screened != null && p.screened > 0 && (
               <p>
                 {fmt(byPost.get(p.key)?.length ?? 0)} relevant · {fmt(p.screened)} screened
@@ -301,13 +307,15 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
                 </button>
               ) : (
                 <span>
-                  {p.reported === 0
-                    ? "No comments reported"
-                    : p.screened
-                      ? "No RHOP matches in this sample"
-                      : p.screened === 0
-                        ? "No comments retrieved"
-                        : "Comments pending"}
+                  {p.verifiedCounts && p.verifiedCounts.comments + p.verifiedCounts.replies > 0 && !p.screened
+                    ? "Verified counts only. No comment text is loaded."
+                    : p.reported === 0
+                      ? "No comments reported"
+                      : p.screened
+                        ? "No RHOP matches in this sample"
+                        : p.screened === 0
+                          ? "No comments retrieved"
+                          : "Comments pending"}
                 </span>
               )}
             </div>
@@ -368,6 +376,7 @@ function Analysis({ data }: { data: Episode }) {
     expand(false);
   };
   const loaded = platforms.filter((n) => data.rows.some((c) => c.platform === n));
+  const partial = platforms.some((n) => data.coverage[n] !== "complete");
   const openPost = (key: string) => {
     reset();
     setPeriod("Full window");
@@ -390,7 +399,8 @@ function Analysis({ data }: { data: Episode }) {
             <div>
               <strong>{loaded.join(" · ") || "No comments loaded"}</strong>{" "}
               {loaded.length === 1 ? "is the only source with comments. " : ""}
-              {platforms.filter((n) => !loaded.includes(n)).length > 0 ? "Coverage is partial. " : ""}
+              {partial ? "Coverage is partial. " : ""}
+              {data.socialMethod && loaded.some((n) => n !== "Reddit") ? "Social sentiment is provisional. " : ""}
               <button onClick={() => show("Posts & captions")}>
                 Check post coverage <ArrowUpRight size={14} />
               </button>
@@ -628,10 +638,10 @@ function Analysis({ data }: { data: Episode }) {
               comments have no visible engagement.
             </p>
             <p>
-              Reddit uses the original model judgments before manual review. Each distinct platform comment
-              counts once. Support and criticism together are mixed. Mentions without a clear stance stay
-              unresolved, including ambiguous media. A direct-only view leaves implied judgments unscored. A
-              reply may refer to the parent shown above it.
+              {data.redditMethod || (data.redditCaptured && "Reddit uses the judgments saved in this snapshot.")}{" "}
+              Each distinct platform comment counts once. Support and criticism together are mixed. Mentions
+              without a clear stance stay unresolved, including ambiguous media. A direct-only view leaves
+              implied judgments unscored. A reply may refer to the parent shown above it.
             </p>
             <p>
               Engagement weights positive likes and votes from 1× to 3× by rank within each platform, using

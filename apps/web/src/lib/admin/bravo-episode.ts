@@ -29,6 +29,7 @@ export type Post = {
   reported?: number;
   screened?: number;
   collectionNote?: string;
+  verifiedCounts?: { comments: number; replies: number };
   truncated?: boolean;
 };
 export type Episode = {
@@ -39,6 +40,7 @@ export type Episode = {
   unavailable: number;
   excluded: number;
   redditCaptured?: string;
+  redditMethod?: string;
   socialMethod?: string;
 };
 const start = Date.parse("2026-12-20T05:00:00Z");
@@ -187,6 +189,15 @@ export function readEpisode(input: unknown, now = Date.now()): Episode {
     const comments = list(p.comments ?? []);
     const screened = number(p.screened);
     if (screened != null) check(Number.isSafeInteger(screened) && screened >= comments.length);
+    let verifiedCounts: Post["verifiedCounts"];
+    if (p.verifiedCounts != null) {
+      const counts = obj(p.verifiedCounts);
+      const topLevel = number(counts.comments);
+      const replies = number(counts.replies);
+      check(topLevel !== null && Number.isSafeInteger(topLevel) && topLevel >= 0);
+      check(replies !== null && Number.isSafeInteger(replies) && replies >= 0);
+      verifiedCounts = { comments: topLevel, replies };
+    }
     if (!posts.has(key)) {
       if (screened != null) excluded += screened - comments.length;
       posts.set(key, {
@@ -199,6 +210,7 @@ export function readEpisode(input: unknown, now = Date.now()): Episode {
         reported: number(p.reported) ?? undefined,
         screened: screened ?? undefined,
         collectionNote: text(p.collectionNote),
+        verifiedCounts,
         truncated: p.truncated === true,
         tagged: /(?:^|[^\p{L}\p{N}_])#rhop(?![\p{L}\p{N}_])/iu.test(title + " " + description),
       });
@@ -245,6 +257,7 @@ export function readEpisode(input: unknown, now = Date.now()): Episode {
     unavailable,
     excluded,
     redditCaptured,
+    redditMethod: text(data.redditMethod),
     socialMethod: text(data.socialMethod),
   };
 }

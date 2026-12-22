@@ -66,6 +66,37 @@ it("separates screened comments, no matches and inaccessible discussions", () =>
   expect(screen.getByText("No comments retrieved")).toBeTruthy();
   expect(screen.getByText("Some replies were unavailable.")).toBeTruthy();
 });
+
+it("shows follow-up counts without treating them as screened comments or sentiment", () => {
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const verified = {
+    ...data,
+    posts: [
+      { ...post, platform: "YouTube", comments: [], screened: 0, verifiedCounts: { comments: 49, replies: 18 } },
+      {
+        ...post,
+        id: "empty",
+        platform: "YouTube",
+        comments: [],
+        screened: 0,
+        reported: 0,
+        verifiedCounts: { comments: 0, replies: 0 },
+      },
+    ],
+  };
+  expect(readEpisode(verified, now).rows).toEqual([]);
+  render(<BravoEpisode initial={verified} />);
+  fireEvent.click(screen.getByRole("button", { name: "Posts & captions" }));
+  expect(screen.getByText("Follow-up verified 49 top-level comments and 18 replies.")).toBeTruthy();
+  expect(screen.getByText("Verified counts only. No comment text is loaded.")).toBeTruthy();
+  expect(screen.getByText("No comments reported")).toBeTruthy();
+  expect(() =>
+    readEpisode(
+      { ...data, posts: [{ ...post, verifiedCounts: { comments: 2, replies: -1 } }] },
+      now,
+    ),
+  ).toThrow();
+});
 it("checks post boundaries, platform IDs and tags independently of comment eligibility", () => {
   const d = readEpisode(
     {
