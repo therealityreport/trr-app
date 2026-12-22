@@ -8,6 +8,8 @@ const data = JSON.parse(fs.readFileSync(input, "utf8"));
 if (
   data.post_id !== "1ypsr7v" ||
   !data.comments.every((c) => c.post_id === data.post_id) ||
+  !data.metrics?.top_main_model ||
+  !data.metrics?.replies_main_review ||
   data.audit.returned !== data.audit.requests
 )
   throw Error("Expected one fully processed live thread");

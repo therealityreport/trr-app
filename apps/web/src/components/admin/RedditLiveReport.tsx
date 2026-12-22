@@ -71,6 +71,7 @@ type Summary = Record<Mode, Scores> & {
 };
 type Subject = { direct: Summary; inclusive: Summary };
 type Row = {
+  author?: string | null;
   comment_id: string;
   parent_comment_id: string | null;
   post_id: string;
@@ -273,6 +274,251 @@ const clock = (at: number) =>
     minute: "2-digit",
   });
 type WindowRange = { start: number; end: number };
+const scopes = {
+  "": "Combined",
+  top_: "Top-level comments",
+  replies_: "Replies",
+};
+type Scope = keyof typeof scopes;
+const inScope = (c: Row, key: Scope) =>
+  key === "" || Boolean(c.parent_comment_id) === (key === "replies_");
+const topicNames = (judgments: Judgment[]) => [
+  ...new Set(
+    judgments
+      .flatMap((j) => [j.scene, j.topic])
+      .filter((k) => k && k !== "other" && k !== "unresolved"),
+  ),
+];
+function TopicLines({
+  rows,
+  get,
+  air,
+  captured,
+  select,
+}: {
+  rows: Row[];
+  get: (c: Row) => Judgment[];
+  air: number;
+  captured: number;
+  select: (topic: string, range: WindowRange) => void;
+}) {
+  const [view, switchTo] = useState(0);
+  const ranges = [
+    { label: "Live episode", start: air, end: air + 75 * minute, step: 5 },
+    {
+      label: "Premiere night",
+      start: air - 30 * minute,
+      end: air + 240 * minute,
+      step: 10,
+    },
+    {
+      label: "Next day",
+      start: air + 240 * minute,
+      end: air + 1680 * minute,
+      step: 60,
+    },
+  ];
+  const { start, end, step } = ranges[view];
+  const width = step * minute;
+  const grouped = new Map<string, number[]>();
+  for (const c of rows) {
+    const at = Date.parse(c.created_at_utc);
+    if (c.skip || at < start || at >= end || at > captured) continue;
+    for (const tag of topicNames(get(c))) {
+      const stamps = grouped.get(tag) ?? [];
+      stamps.push(at);
+      grouped.set(tag, stamps);
+    }
+  }
+  const topics = [...grouped.entries()].sort(
+    (a, b) => b[1].length - a[1].length,
+  );
+  return (
+    <div className={s.lines}>
+      <h4>When viewers discussed each scene or topic</h4>
+      <div className={s.controls}>
+        {ranges.map((r, i) => (
+          <button
+            key={r.label}
+            aria-pressed={view === i}
+            onClick={() => switchTo(i)}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+      <p>
+        Each line joins consecutive {step}-minute intervals with discussion.
+        Gaps mean no matching text was found. Times show viewer activity, not
+        scene timecodes. Select a line to read the comments.
+      </p>
+      {captured < end && (
+        <p>Striped time after {time(captured)} ET was not collected.</p>
+      )}
+      <div className={s.ticks}>
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i}>
+            {clock(start + Math.round(((end - start) * i) / 3))}
+          </span>
+        ))}
+      </div>
+      {!topics.length && (
+        <p>No identifiable scenes or topics in this selection.</p>
+      )}
+      {topics.map(([tag, stamps], i) => {
+        const segments: { start: number; end: number; count: number }[] = [];
+        for (const t of [...stamps].sort((a, b) => a - b)) {
+          const from = start + Math.floor((t - start) / width) * width;
+          const last = segments.at(-1);
+          if (last && from <= last.end) {
+            last.end = Math.max(last.end, from + width);
+            last.count++;
+          } else segments.push({ start: from, end: from + width, count: 1 });
+        }
+        return (
+          <div key={tag} className={s.lane}>
+            <button
+              onClick={() =>
+                select(tag, { start, end: Math.min(end, captured) })
+              }
+            >
+              {titleCase(tag)} · {stamps.length} ↗
+            </button>
+            <span>
+              {clock(Math.min(...stamps))}
+              {stamps.length > 1 ? " – " + clock(Math.max(...stamps)) : ""}
+            </span>
+            <div className={s.track}>
+              {captured < end && (
+                <i
+                  style={{
+                    width: pct(Math.min(1, (end - captured) / (end - start))),
+                  }}
+                />
+              )}
+              {segments.map((seg) => {
+                const range = {
+                  start: seg.start,
+                  end: Math.min(seg.end, captured),
+                };
+                const label =
+                  titleCase(tag) +
+                  " · " +
+                  clock(range.start) +
+                  " – " +
+                  clock(range.end) +
+                  " · " +
+                  seg.count +
+                  " comments";
+                return (
+                  <button
+                    key={seg.start}
+                    title={label}
+                    aria-label={label}
+                    onClick={() => select(tag, range)}
+                    style={{
+                      left: pct((seg.start - start) / (end - start)),
+                      width: pct((seg.end - seg.start) / (end - start)),
+                      color: [
+                        "#087768",
+                        "#5255ac",
+                        "#a44e31",
+                        "#2775a0",
+                        "#914372",
+                        "#88620b",
+                      ][i % 6],
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+function Conversation({
+  current,
+  texts,
+  childrenById,
+  get,
+}: {
+  current: Row;
+  texts: Map<string, Row>;
+  childrenById: Map<string, Row[]>;
+  get: (c: Row) => Judgment[];
+}) {
+  const [open, toggle] = useState(false);
+  if (!current.parent_comment_id && !childrenById.has(current.comment_id))
+    return null;
+  const visited = new Set<string>();
+  let root = current;
+  while (root.parent_comment_id && !visited.has(root.comment_id)) {
+    visited.add(root.comment_id);
+    const parent = texts.get(root.parent_comment_id);
+    if (!parent) break;
+    root = parent;
+  }
+  const people = new Map<string, number>();
+  const seen = new Set<string>();
+  function branch(row: Row, depth: number): React.ReactNode {
+    if (seen.has(row.comment_id)) return null;
+    seen.add(row.comment_id);
+    if (row.author && !people.has(row.author))
+      people.set(row.author, people.size + 1);
+    const judgments = get(row);
+    return (
+      <li key={row.comment_id}>
+        <div
+          className={row.comment_id === current.comment_id ? s.current : s.node}
+        >
+          <b>
+            {row.author ? "Viewer " + people.get(row.author) : "Unknown viewer"}{" "}
+            · {depth ? "Reply " + depth : "Top-level"}
+            {row.comment_id === current.comment_id ? " · Selected" : ""}
+          </b>{" "}
+          · {time(row.created_at_utc)}
+          <p>{row.skip || row.text}</p>
+          {judgments.map((j) => (
+            <div key={j.target}>
+              <strong>{j.target === "General" ? "Thread" : j.target}</strong> ·{" "}
+              {labels[stance(j)]}
+              {depth && j.conversation !== "none"
+                ? " · " + clean(j.conversation)
+                : ""}
+              {j.emotions.length ? " · " + j.emotions.join(", ") : ""}
+            </div>
+          ))}
+        </div>
+        {childrenById.has(row.comment_id) && (
+          <ul>
+            {childrenById
+              .get(row.comment_id)
+              ?.map((child) => branch(child, depth + 1))}
+          </ul>
+        )}
+      </li>
+    );
+  }
+  return (
+    <details className={s.tree} onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>
+        Full conversation ·{" "}
+        {visited.size ? "Reply depth " + visited.size : "Original comment"}
+      </summary>
+      {open && (
+        <>
+          <p>
+            All branches are shown for context. Only the selected comment counts
+            toward this result. Viewer numbers apply within this conversation.
+          </p>
+          <ul>{branch(root, 0)}</ul>
+        </>
+      )}
+    </details>
+  );
+}
 function DiscussionWindows({
   comments,
   air,
@@ -292,11 +538,11 @@ function DiscussionWindows({
   const windows = [
     {
       title: "Live episode",
-      offset: -30,
-      length: 120,
+      offset: 0,
+      length: 75,
       step: 5,
-      labels: ["7:30 pm", "8 pm", "8:30 pm", "9 pm", "9:30 pm"],
-      description: "30 minutes before and after the broadcast",
+      labels: ["8 pm", "8:15", "8:30", "8:45", "9 pm", "9:15"],
+      description: "Broadcast and the first 15 minutes after it ends",
     },
     {
       title: "Premiere night",
@@ -319,7 +565,7 @@ function DiscussionWindows({
   return (
     <div className={s.windows}>
       <p>
-        These three views include all text comments in each time window,
+        These views use the selected comment type in each time window,
         regardless of the period filter. Times are Eastern. The live episode is
         part of premiere night.
       </p>
@@ -426,7 +672,7 @@ function DiscussionWindows({
               {selected === peak && peak.count > 0 ? "Peak · " : ""}
               {label(selected)}
             </div>
-            {w.offset < 0 && (
+            {w.offset <= 0 && (
               <p>
                 <span className={s.liveKey} /> On air · 8–9 pm ET
               </p>
@@ -460,6 +706,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
     [limit, more] = useState(15),
     [sort, sortBy] = useState("best"),
     [wide, expand] = useState(false);
+  const [scope, setScope] = useState<Scope>("");
   const a = data.audit;
   const [openedAt] = useState(() => Date.now());
   if (openedAt >= (a.captured + 30 * 86400) * 1000)
@@ -469,9 +716,18 @@ export function RedditLiveReport({ data }: { data: Report }) {
         again.
       </p>
     );
-  const all = data.comments.filter(
-    (c) => period === "all" || c.period === period,
+  const scoped = data.comments.filter((c) => inScope(c, scope));
+  const periodRows = data.comments.filter(
+    (c) => !c.skip && (period === "all" || c.period === period),
   );
+  const childrenById = new Map<string, Row[]>();
+  for (const c of data.comments) {
+    if (!c.parent_comment_id) continue;
+    const siblings = childrenById.get(c.parent_comment_id) ?? [];
+    siblings.push(c);
+    childrenById.set(c.parent_comment_id, siblings);
+  }
+  const all = scoped.filter((c) => period === "all" || c.period === period);
   const rows = all.filter((c) => !c.skip);
   const texts = new Map(data.comments.map((c) => [c.comment_id, c]));
   const groups = new Map<string, Judgment[]>();
@@ -485,7 +741,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
     (groups.get(c.comment_id) || [])
       .map(active)
       .filter((j) => !j.candidate_only);
-  const stats = data.metrics[period + (review ? "_review" : "_model")];
+  const stats = data.metrics[scope + period + (review ? "_review" : "_model")];
   const names = Object.keys(stats).sort(
     (x, y) => stats[y].inclusive.mentions - stats[x].inclusive.mentions,
   );
@@ -515,7 +771,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
   };
   const matches = (
     windowRange
-      ? data.comments.filter(
+      ? scoped.filter(
           (c) =>
             !c.skip &&
             Date.parse(c.created_at_utc) >= windowRange.start &&
@@ -526,7 +782,9 @@ export function RedditLiveReport({ data }: { data: Report }) {
     .filter(
       (c) =>
         (!interval || bucket(c) === interval) &&
-        (!scene || get(c).some((j) => j.scene === scene)) &&
+        (!scene ||
+          get(c).some((j) => j.scene === scene) ||
+          (windowRange && topicNames(get(c)).includes(scene))) &&
         (!query || c.text.toLowerCase().includes(query.toLowerCase())) &&
         (side === "paired"
           ? paired(c, who)
@@ -587,8 +845,8 @@ export function RedditLiveReport({ data }: { data: Report }) {
   const changes = data.judgments.filter(
     (j) => j.revision && rows.some((c) => c.comment_id === j.comment_id),
   ).length;
-  const first = data.metrics[period + "_model"].Stacey?.inclusive,
-    second = data.metrics[period + "_review"].Stacey?.inclusive;
+  const first = data.metrics[scope + period + "_model"].Stacey?.inclusive,
+    second = data.metrics[scope + period + "_review"].Stacey?.inclusive;
   return (
     <div className={s.report}>
       <header>
@@ -617,10 +875,24 @@ export function RedditLiveReport({ data }: { data: Report }) {
           value={review ? "review" : "model"}
           onChange={(e) => reviewTo(e.target.value === "review")}
         >
-          <option value="model">Jev first pass</option>
+          <option value="model">Jev · full conversation</option>
           <option value="review">Stacey corrections</option>
         </select>
         <span>{rows.length} text comments · Provisional</span>
+      </div>
+      <div className={s.scope} role="group" aria-label="Discussion type">
+        {(Object.keys(scopes) as Scope[]).map((k) => (
+          <button
+            key={k}
+            aria-pressed={scope === k}
+            onClick={() => {
+              reset();
+              setScope(k);
+            }}
+          >
+            {scopes[k]} · {periodRows.filter((c) => inScope(c, k)).length}
+          </button>
+        ))}
       </div>
       <nav>
         {["Summary", "Cast", "Timeline", "Comments", "Method"].map((t) => (
@@ -633,12 +905,14 @@ export function RedditLiveReport({ data }: { data: Report }) {
         <small>01 / Audience read</small>
         {first && second ? (
           <>
-            <h2>Stacey draws more support than criticism</h2>
+            <h2>Stacey · {scopes[scope]}</h2>
             <div className={s.grid}>
               {[first, second].map((x, i) => (
                 <article key={i}>
                   <strong>
-                    {i ? "After targeted corrections" : "Jev first pass"}
+                    {i
+                      ? "After targeted corrections"
+                      : "Jev · full conversation"}
                   </strong>
                   <h3>
                     {pct(x.raw.defense_rate_sides)} <span>of clear sides</span>
@@ -672,16 +946,20 @@ export function RedditLiveReport({ data }: { data: Report }) {
             <button onClick={() => evidence("Stacey", "changed")}>
               Inspect {changes} changes →
             </button>{" "}
-            <button onClick={() => evidence("", "", "", "", "lapdog")}>
-              Tia &amp; Gizelle example →
-            </button>
+            {rows.some((c) => c.text.includes("lapdog")) && (
+              <button onClick={() => evidence("", "", "", "", "lapdog")}>
+                Tia &amp; Gizelle example →
+              </button>
+            )}
           </>
         ) : (
-          <h2>{rows.length} comments before air</h2>
+          <h2>
+            {rows.length} comments · {scopes[scope]}
+          </h2>
         )}
       </section>
       <section id="cast">
-        <small>02 / Cast &amp; other subjects</small>
+        <small>02 / Cast &amp; other subjects · {scopes[scope]}</small>
         <h2>Who earned support?</h2>
         <div className={s.controls}>
           {modesList.map((k) => (
@@ -902,7 +1180,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
         </section>
       )}
       <section id="timeline">
-        <small>03 / Episode timeline</small>
+        <small>03 / Episode timeline · {scopes[scope]}</small>
         <h2>When the thread lit up</h2>
         <p>
           Ten-minute intervals with comments, Eastern time. Select a bar to read
@@ -935,7 +1213,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
           </p>
         )}
         <DiscussionWindows
-          comments={data.comments}
+          comments={scoped}
           air={Date.parse(a.start)}
           captured={a.captured * 1000}
           onSelect={(range) => {
@@ -944,7 +1222,18 @@ export function RedditLiveReport({ data }: { data: Report }) {
             sortBy("time");
           }}
         />
-        <h4>Scenes discussed</h4>
+        <TopicLines
+          rows={scoped}
+          get={get}
+          air={Date.parse(a.start)}
+          captured={a.captured * 1000}
+          select={(tag, range) => {
+            evidence("", "", "", tag);
+            setWindowRange(range);
+            sortBy("time");
+          }}
+        />
+        <h4>Scene labels · selected period</h4>
         <div className={s.controls}>
           {topics.map(([x, num]) => (
             <button key={x} onClick={() => evidence("", "", "", x)}>
@@ -954,7 +1243,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
         </div>
       </section>
       <section id="comments">
-        <small>04 / Evidence</small>
+        <small>04 / Evidence · {scopes[scope]}</small>
         <h2>{matches.length} comments</h2>
         <div className={s.controls}>
           <input
@@ -970,7 +1259,9 @@ export function RedditLiveReport({ data }: { data: Report }) {
           >
             <option value="">All subjects</option>
             {(windowRange
-              ? Object.keys(data.metrics[review ? "all_review" : "all_model"])
+              ? Object.keys(
+                  data.metrics[scope + (review ? "all_review" : "all_model")],
+                )
               : names
             ).map((n) => (
               <option key={n}>{n}</option>
@@ -1014,6 +1305,10 @@ export function RedditLiveReport({ data }: { data: Report }) {
           const parent = c.parent_comment_id && texts.get(c.parent_comment_id);
           return (
             <article key={c.comment_id}>
+              <strong>
+                {c.parent_comment_id ? "Reply" : "Top-level comment"}
+              </strong>{" "}
+              ·{" "}
               <a
                 href={source + "comment/" + c.comment_id + "/"}
                 rel="noreferrer"
@@ -1030,6 +1325,12 @@ export function RedditLiveReport({ data }: { data: Report }) {
                 </details>
               )}
               <blockquote>{c.text}</blockquote>
+              <Conversation
+                current={c}
+                texts={texts}
+                childrenById={childrenById}
+                get={get}
+              />
               {(groups.get(c.comment_id) || []).map((o) => {
                 const j = active(o);
                 return (
@@ -1090,6 +1391,16 @@ export function RedditLiveReport({ data }: { data: Report }) {
         <small>05 / Method &amp; coverage</small>
         <h2>One live discussion</h2>
         <p>
+          Full snapshot ·{" "}
+          {data.comments.filter((c) => !c.skip && !c.parent_comment_id).length}{" "}
+          top-level comments ·{" "}
+          {data.comments.filter((c) => !c.skip && c.parent_comment_id).length}{" "}
+          replies. Jev received the complete captured branch structure for each
+          conversation, including siblings and descendants. Missing text is
+          marked unavailable. Each judgment scores only the selected writer.
+          Branches remain visible when filtered.
+        </p>
+        <p>
           At {time(a.captured * 1000)} ET, Reddit displayed {a.reported}{" "}
           comments. The tree contained {data.comments.length} distinct IDs
           including {a.recovered} recovered replies. {a.pending} pending
@@ -1134,8 +1445,8 @@ export function LiveSnapshot() {
     <div className={s.report}>
       <h2>Live discussion · Potomac S11 E11</h2>
       <p>
-        Open the private Jev report.json for this thread. It stays on this
-        device.
+        Open the private Jev conversation-report.json for this thread. It stays
+        on this device.
       </p>
       <input
         type="file"
@@ -1150,6 +1461,8 @@ export function LiveSnapshot() {
               d.post_id !== "1ypsr7v" ||
               !d.metrics?.main_model ||
               !d.metrics?.main_review ||
+              !d.metrics?.top_main_model ||
+              !d.metrics?.replies_main_review ||
               !d.audit?.captured ||
               !Array.isArray(d.judgments) ||
               !d.comments?.every((c: Row) => c.post_id === d.post_id)
