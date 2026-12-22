@@ -129,6 +129,8 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
     [platform, choose] = useState(""),
     [field, select] = useState<"title" | "description">("description");
   const social = data.posts.filter((p) => p.platform !== "Reddit");
+  const hasScreening = social.some((p) => p.screened != null);
+  const byPost = new Map(groupBy(data.rows, "Post"));
   const subset = useMemo(
     () => data.posts.filter((p) => p.platform !== "Reddit" && (!tagged || p.tagged)),
     [data, tagged],
@@ -160,7 +162,7 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
                 <th>Platform</th>
                 <th>All posts</th>
                 <th>#RHOP</th>
-                <th>Comments loaded¹</th>
+                <th>{hasScreening ? "RHOP / screened¹" : "Comments loaded¹"}</th>
                 <th>Listings</th>
               </tr>
             </thead>
@@ -170,6 +172,7 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
                   state = data.coverage[n],
                   total = (v: number) => (state === "complete" ? v : !v ? "—" : v + "+");
                 const comments = data.rows.filter((c) => c.platform === n).length;
+                const screened = list.reduce((sum, p) => sum + (p.screened ?? 0), 0);
                 return (
                   <tr key={n}>
                     <th>
@@ -189,7 +192,9 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
                         : total(list.filter((p) => p.tagged).length)}
                     </td>
                     <td>
-                      {comments || (state === "complete" && list.every((p) => p.reported === 0) ? 0 : "—")}
+                      {screened && list.every((p) => p.screened != null)
+                        ? fmt(comments) + " / " + fmt(screened)
+                        : comments || (state === "complete" && list.every((p) => p.reported === 0) ? 0 : "—")}
                     </td>
                     <td>{state ? display(state) : "Pending"}</td>
                   </tr>
@@ -199,9 +204,12 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
           </table>
         </div>
         <p className={s.note}>
-          ¹ Includes relevant comments and nested replies. A dash means no verified count. A plus marks a
-          minimum. Shortened captions may omit tags. The Reddit discussion is separate from Bravo’s post
-          inventory.
+          ¹{" "}
+          {hasScreening
+            ? "The first count includes relevant comments and replies. The second counts all comments and replies returned for review, including unrelated ones."
+            : "Includes relevant comments and nested replies."}{" "}
+          A dash means no verified count. A plus marks a minimum. Shortened captions may omit tags. The Reddit
+          discussion is separate from Bravo’s post inventory.
         </p>
       </section>
       <section className={s.pane}>
@@ -275,18 +283,32 @@ function PostInventory({ data, inspect }: { data: Episode; inspect: (key: string
               {!p.title && p.truncated ? "…" : ""}
             </h3>
             {p.reported != null && <p>{fmt(p.reported)} reported comments</p>}
+            {p.screened != null && p.screened > 0 && (
+              <p>
+                {fmt(byPost.get(p.key)?.length ?? 0)} relevant · {fmt(p.screened)} screened
+              </p>
+            )}
+            {p.collectionNote && <p className={s.note}>{p.collectionNote}</p>}
             <div className={s.tools}>
               {p.url && (
                 <a target="_blank" rel="noreferrer" href={p.url}>
                   Source ↗
                 </a>
               )}
-              {data.rows.some((c) => c.post === p.key) ? (
+              {byPost.has(p.key) ? (
                 <button className={s.clear} onClick={() => inspect(p.key)}>
                   View discussion →
                 </button>
               ) : (
-                <span>{p.reported === 0 ? "No comments reported" : "Comments pending"}</span>
+                <span>
+                  {p.reported === 0
+                    ? "No comments reported"
+                    : p.screened
+                      ? "No RHOP matches in this sample"
+                      : p.screened === 0
+                        ? "No comments retrieved"
+                        : "Comments pending"}
+                </span>
               )}
             </div>
           </article>
@@ -387,7 +409,13 @@ function Analysis({ data }: { data: Episode }) {
               {platforms.map((n) => (
                 <option key={n} value={n} disabled={!loaded.includes(n)}>
                   {n}
-                  {!loaded.includes(n) ? " · pending" : ""}
+                  {!loaded.includes(n)
+                    ? data.posts.some((p) => p.platform === n && p.screened)
+                      ? " · no matches"
+                      : data.posts.some((p) => p.platform === n && p.screened === 0)
+                        ? " · unavailable"
+                        : " · pending"
+                    : ""}
                 </option>
               ))}
             </select>
@@ -396,7 +424,7 @@ function Analysis({ data }: { data: Episode }) {
               value={period}
               onChange={(e) => {
                 setPeriod(e.target.value);
-                select();
+                clearEvidence();
               }}
             >
               {["Since premiere", "Before premiere", "Full window"].map((k) => (
@@ -408,7 +436,7 @@ function Analysis({ data }: { data: Episode }) {
               value={direct ? "direct" : "all"}
               onChange={(e) => {
                 setDirect(e.target.value === "direct");
-                select();
+                clearEvidence();
               }}
             >
               <option value="all">Direct + implied</option>
@@ -419,7 +447,7 @@ function Analysis({ data }: { data: Episode }) {
               value={level}
               onChange={(e) => {
                 setLevel(e.target.value);
-                select();
+                clearEvidence();
               }}
             >
               {["All comments", "Top-level only", "Replies only"].map((k) => (
@@ -591,6 +619,7 @@ function Analysis({ data }: { data: Episode }) {
           </section>
           <details className={s.method}>
             <summary>Sources and scoring</summary>
+            {data.socialMethod && <p>{data.socialMethod}</p>}
             <p>
               RHOP S11 E11 · December 20, 2026, 8 p.m. ET. Preliminary discussion starts at midnight Eastern.{" "}
               {data.redditCaptured && <>Reddit live discussion captured {stamp(data.redditCaptured)} ET. </>}

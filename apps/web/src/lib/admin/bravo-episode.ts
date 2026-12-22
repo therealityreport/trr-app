@@ -27,6 +27,8 @@ export type Post = {
   url?: string;
   time?: string;
   reported?: number;
+  screened?: number;
+  collectionNote?: string;
   truncated?: boolean;
 };
 export type Episode = {
@@ -37,6 +39,7 @@ export type Episode = {
   unavailable: number;
   excluded: number;
   redditCaptured?: string;
+  socialMethod?: string;
 };
 const start = Date.parse("2026-12-20T05:00:00Z");
 export const premiere = Date.parse("2026-12-21T01:00:00Z");
@@ -181,7 +184,11 @@ export function readEpisode(input: unknown, now = Date.now()): Episode {
       title = text(p.title),
       description = text(p.description);
     coverage[platform] ??= "partial";
-    if (!posts.has(key))
+    const comments = list(p.comments ?? []);
+    const screened = number(p.screened);
+    if (screened != null) check(Number.isSafeInteger(screened) && screened >= comments.length);
+    if (!posts.has(key)) {
+      if (screened != null) excluded += screened - comments.length;
       posts.set(key, {
         key,
         platform,
@@ -190,10 +197,13 @@ export function readEpisode(input: unknown, now = Date.now()): Episode {
         description,
         url: source(p.url),
         reported: number(p.reported) ?? undefined,
+        screened: screened ?? undefined,
+        collectionNote: text(p.collectionNote),
         truncated: p.truncated === true,
         tagged: /(?:^|[^\p{L}\p{N}_])#rhop(?![\p{L}\p{N}_])/iu.test(title + " " + description),
       });
-    for (const c of list(p.comments ?? [])) {
+    }
+    for (const c of comments) {
       if (c.unavailable) {
         unavailable++;
         continue;
@@ -227,7 +237,16 @@ export function readEpisode(input: unknown, now = Date.now()): Episode {
       else if (n > 0 && positive.length > 1) c.weight = 1 + (2 * (ranks.get(n) ?? 0)) / (positive.length - 1);
     }
   }
-  return { posts: [...posts.values()], rows: all, coverage, captured, unavailable, excluded, redditCaptured };
+  return {
+    posts: [...posts.values()],
+    rows: all,
+    coverage,
+    captured,
+    unavailable,
+    excluded,
+    redditCaptured,
+    socialMethod: text(data.socialMethod),
+  };
 }
 export function stance(opinions: Opinion[]): Stance {
   const s = new Set(opinions.map((j) => j.stance));

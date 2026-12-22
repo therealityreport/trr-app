@@ -46,6 +46,26 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+it("separates screened comments, no matches and inaccessible discussions", () => {
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const partial = {
+    ...data,
+    posts: [
+      { ...post, screened: 11, collectionNote: "Some replies were unavailable." },
+      { ...post, platform: "Threads", screened: 5, comments: [] },
+      { ...post, platform: "Facebook", screened: 0, comments: [] },
+    ],
+  };
+  expect(readEpisode(partial, now).excluded).toBe(14);
+  expect(() => readEpisode({ ...data, posts: [{ ...post, screened: 1 }] }, now)).toThrow();
+  render(<BravoEpisode initial={partial} />);
+  fireEvent.click(screen.getByRole("button", { name: "Posts & captions" }));
+  expect(screen.getByText("2 / 11")).toBeTruthy();
+  expect(screen.getByText("0 / 5")).toBeTruthy();
+  expect(screen.getByText("No RHOP matches in this sample")).toBeTruthy();
+  expect(screen.getByText("No comments retrieved")).toBeTruthy();
+  expect(screen.getByText("Some replies were unavailable.")).toBeTruthy();
+});
 it("checks post boundaries, platform IDs and tags independently of comment eligibility", () => {
   const d = readEpisode(
     {
@@ -73,6 +93,19 @@ it("checks post boundaries, platform IDs and tags independently of comment eligi
   expect(d.excluded).toBe(1);
   expect(d.coverage.Facebook).toBeUndefined();
   expect(d.rows[1].parent).toBe(d.rows[0].key);
+});
+it("keeps replies scoped to the selected post when changing filters", () => {
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  render(<BravoEpisode initial={data} />);
+  fireEvent.click(screen.getByRole("button", { name: "Posts & captions" }));
+  const entry = screen.getByRole("heading", { name: "A post" }).closest("article")!;
+  fireEvent.click(within(entry).getByRole("button", { name: /View discussion/ }));
+  fireEvent.change(screen.getByLabelText("Comment level"), { target: { value: "Replies only" } });
+  expect(screen.getByText("Selected reactions")).toBeTruthy();
+  expect(screen.getByText("Media only")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Period"), { target: { value: "Before premiere" } });
+  expect(screen.getByText("Selected reactions")).toBeTruthy();
+  expect(screen.queryByText("Media only")).toBeNull();
 });
 it("keeps opposing stances distinct and ambiguous media unresolved", () => {
   const d = readEpisode(data, now);
