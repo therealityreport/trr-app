@@ -105,7 +105,7 @@ type Judgment = {
   candidate_only?: boolean;
   note?: string;
 };
-type Report = {
+export type Report = {
   post_id: string;
   comments: Row[];
   judgments: Judgment[];
@@ -1434,51 +1434,6 @@ export function RedditLiveReport({ data }: { data: Report }) {
           invalidated dimensions without guessing replacements.
         </p>
       </section>
-    </div>
-  );
-}
-export function LiveSnapshot() {
-  const [data, set] = useState<Report>(),
-    [error, fail] = useState(false);
-  if (data) return <RedditLiveReport data={data} />;
-  return (
-    <div className={s.report}>
-      <h2>Live discussion · Potomac S11 E11</h2>
-      <p>
-        Open the private Jev conversation-report.json for this thread. It stays
-        on this device.
-      </p>
-      <input
-        type="file"
-        accept=".json"
-        aria-label="Open live discussion report"
-        onChange={async (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          try {
-            const d = JSON.parse(await file.text());
-            if (
-              d.post_id !== "1ypsr7v" ||
-              !d.metrics?.main_model ||
-              !d.metrics?.main_review ||
-              !d.metrics?.top_main_model ||
-              !d.metrics?.replies_main_review ||
-              !d.audit?.captured ||
-              !Array.isArray(d.judgments) ||
-              !d.comments?.every((c: Row) => c.post_id === d.post_id)
-            )
-              throw Error();
-            set(d);
-          } catch {
-            fail(true);
-          }
-        }}
-      />
-      {error && (
-        <p role="alert">
-          Choose a valid live discussion report for this episode.
-        </p>
-      )}
     </div>
   );
 }

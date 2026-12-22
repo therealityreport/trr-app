@@ -89,20 +89,13 @@ it("filters evidence, handles episode read failure, retries and restores the thr
   fireEvent.click(screen.getByText("This thread"));
   expect(screen.getByText(/Terrible ending/)).toBeInTheDocument();
 });
-it("isolates the live pilot from episode fetching and word-based labels", async () => {
-  render(
-    <RedditDiscussionAnalysis
-      context={context}
-      post={{ ...post, reddit_post_id: "t3_1ypsr7v" }}
-      user={null}
-    />,
-  );
-  expect(screen.getByLabelText("Open live discussion report")).toBeTruthy();
-  expect(fetchAdminWithAuth).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Open live discussion report"), {
-    target: {
-      files: [{ text: async () => JSON.stringify({ post_id: "other" }) }],
-    },
-  });
-  expect(await screen.findByRole("alert")).toBeTruthy();
+it("uses the scoped Supabase conversation and reports failures without a file fallback", async () => {
+  const fetch = vi.mocked(fetchAdminWithAuth);
+  fetch.mockResolvedValueOnce(new Response("{}", {status:404}));
+  render(<RedditDiscussionAnalysis context={{ ...context, communityId:"community" }}
+    post={{ ...post, reddit_post_id:"t3_1ypsr7v" }} user={null} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Supabase");
+  expect(fetch.mock.calls[0][0]).toBe("/api/admin/reddit/communities/community/posts/1ypsr7v/details?analysis=conversation&season_id=season");
+  expect(screen.queryByLabelText("Open live discussion report")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

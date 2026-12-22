@@ -38,6 +38,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "postId is required" }, { status: 400 });
     }
 
+    if (request.nextUrl.searchParams.get("analysis") === "conversation") {
+      const { readRedditDiscussion } = await import("@/lib/server/reddit-discussion");
+      const report = await readRedditDiscussion(communityId, seasonId, normalizedPostId.replace(/^t3_/i, ""));
+      return NextResponse.json(report ?? { error: "No current stored conversation analysis" }, {
+        status: report ? 200 : 404, headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const query = new URLSearchParams({ season_id: seasonId });
     const commentsLimit = parseCommentsLimit(request.nextUrl.searchParams.get("comments_limit"));
     if (commentsLimit) query.set("comments_limit", String(commentsLimit));

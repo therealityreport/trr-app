@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { fetchAdminWithAuth, type ClientAuthOptions } from "@/lib/admin/client-auth";
 import { loadEpisode, type DiscussionPost } from "@/lib/admin/reddit-episode-sentiment";
 import { analyze } from "@/lib/admin/reddit-comment-tone";
-import { LiveSnapshot } from "./RedditLiveReport";
+import { RedditLiveReport, type Report } from "./RedditLiveReport";
 import { BravoEpisode } from "./BravoEpisode";
 import episodeStyles from "./BravoEpisode.module.css";
 import { RedditSentimentReport } from "./RedditSentimentReport";
 
 type Scope = {
+  communityId?: string;
   showId: string;
   showName: string;
   seasonId: string;
@@ -30,11 +31,11 @@ type Cast = { full_name?: string; cast_member_name?: string };
 type Result = Awaited<ReturnType<typeof loadEpisode>>;
 
 export default function RedditDiscussionAnalysis(props: Parameters<typeof StandardDiscussion>[0]) {
-  if (props.post.reddit_post_id.replace(/^t3_/i, "") === "1ypsr7v") return <PotomacDiscussion />;
+  if (props.post.reddit_post_id.replace(/^t3_/i, "") === "1ypsr7v") return <PotomacDiscussion {...props} />;
   return <StandardDiscussion {...props} />;
 }
 
-function PotomacDiscussion() {
+function PotomacDiscussion({ context, user, post }: Parameters<typeof StandardDiscussion>[0]) {
   const [combined, select] = useState(false);
   return (
     <>
@@ -42,10 +43,40 @@ function PotomacDiscussion() {
         <button aria-pressed={!combined} onClick={() => select(false)}>Reddit live discussion</button>
         <button aria-pressed={combined} onClick={() => select(true)}>Episode across platforms</button>
       </div>
-      <div hidden={combined}><LiveSnapshot /></div>
+      <div hidden={combined}><StoredDiscussion context={context} user={user} post={post} /></div>
       <div hidden={!combined}><BravoEpisode /></div>
     </>
   );
+}
+
+function StoredDiscussion({ context, user, post }: Parameters<typeof StandardDiscussion>[0]) {
+  const [attempt, retry] = useState(0);
+  const [report, setReport] = useState<Report>();
+  const [error, setError] = useState("");
+  const { communityId, seasonId } = context;
+  const postId = post.reddit_post_id.replace(/^t3_/i, "");
+  useEffect(() => {
+    if (!communityId) return;
+    const controller = new AbortController();
+    const url = "/api/admin/reddit/communities/" + encodeURIComponent(communityId) +
+      "/posts/" + encodeURIComponent(postId) + "/details?analysis=conversation&season_id=" + encodeURIComponent(seasonId);
+    fetchAdminWithAuth(url, { signal: controller.signal, cache: "no-store" }, { preferredUser: user })
+      .then(async response => {
+        if (!response.ok) throw new Error("Stored report unavailable");
+        const data = await response.json();
+        if (data.post_id !== postId || !data.metrics?.top_main_model || !data.metrics?.replies_main_review ||
+          !data.audit?.captured || !Array.isArray(data.judgments) || !Array.isArray(data.comments) ||
+          !data.comments.every((c: {post_id:string}) => c.post_id === postId)) throw new Error("Invalid report");
+        if (!controller.signal.aborted) setReport(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Could not load this discussion from Supabase.");
+      });
+    return () => controller.abort();
+  }, [communityId, seasonId, postId, user, attempt]);
+  if (!communityId) return <p role="alert">Reddit community unavailable.</p>;
+  if (error) return <div role="alert">{error} <button onClick={() => { setError(""); retry(n => n + 1); }}>Retry</button></div>;
+  return report ? <RedditLiveReport data={report} /> : <p role="status">Loading saved discussion…</p>;
 }
 
 function StandardDiscussion({
