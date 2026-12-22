@@ -5,6 +5,8 @@ import { fetchAdminWithAuth, type ClientAuthOptions } from "@/lib/admin/client-a
 import { loadEpisode, type DiscussionPost } from "@/lib/admin/reddit-episode-sentiment";
 import { analyze } from "@/lib/admin/reddit-comment-tone";
 import { LiveSnapshot } from "./RedditLiveReport";
+import { BravoEpisode } from "./BravoEpisode";
+import episodeStyles from "./BravoEpisode.module.css";
 import { RedditSentimentReport } from "./RedditSentimentReport";
 
 type Scope = {
@@ -28,8 +30,22 @@ type Cast = { full_name?: string; cast_member_name?: string };
 type Result = Awaited<ReturnType<typeof loadEpisode>>;
 
 export default function RedditDiscussionAnalysis(props: Parameters<typeof StandardDiscussion>[0]) {
-  if (props.post.reddit_post_id.replace(/^t3_/i, "") === "1ypsr7v") return <LiveSnapshot />;
+  if (props.post.reddit_post_id.replace(/^t3_/i, "") === "1ypsr7v") return <PotomacDiscussion />;
   return <StandardDiscussion {...props} />;
+}
+
+function PotomacDiscussion() {
+  const [combined, select] = useState(false);
+  return (
+    <>
+      <div className={episodeStyles.pilot} role="group" aria-label="Discussion scope">
+        <button aria-pressed={!combined} onClick={() => select(false)}>Reddit live discussion</button>
+        <button aria-pressed={combined} onClick={() => select(true)}>Episode across platforms</button>
+      </div>
+      <div hidden={combined}><LiveSnapshot /></div>
+      <div hidden={!combined}><BravoEpisode /></div>
+    </>
+  );
 }
 
 function StandardDiscussion({
