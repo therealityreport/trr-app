@@ -1,6 +1,52 @@
 "use client";
 import { useState } from "react";
 import s from "./RedditLiveReport.module.css";
+import portraits from "./RedditBravoPortraits.json";
+
+function Portrait({ subject, size }: { subject: string; size: number }) {
+  const photo = Object.hasOwn(portraits, subject)
+    ? portraits[subject as keyof typeof portraits]
+    : null;
+  const [failed, setFailed] = useState("");
+  if (!photo || failed === subject) return null;
+  return (
+    // The static report runs without a Next.js image server.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      className={s.portrait}
+      width={size}
+      height={size}
+      alt=""
+      src={photo.profileImage.url}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(subject)}
+    />
+  );
+}
+function ProfileHeading({ subject }: { subject: string }) {
+  const photo = Object.hasOwn(portraits, subject)
+    ? portraits[subject as keyof typeof portraits]
+    : null;
+  return (
+    <div className={s.identity}>
+      <Portrait subject={subject} size={96} />
+      <div>
+        <small>Subject profile</small>
+        <h2>{photo?.name ?? subject}</h2>
+        {photo && (
+          <a
+            className={s.original}
+            href={photo.original.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Bravo original · {photo.original.width} × {photo.original.height} ↗
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
 
 type Mode = "raw" | "weighted" | "equal_authors";
 type Scores = {
@@ -482,7 +528,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
                           document.getElementById("detail")?.scrollIntoView();
                         }}
                       >
-                        {n} ↘
+                        <Portrait subject={n} size={36} /> {n} ↘
                       </button>
                     </th>
                     <td>{x.mentions}</td>
@@ -514,10 +560,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
       {target && (
         <section id="detail" className={s.profile}>
           <div className={s.headline}>
-            <div>
-              <small>Subject profile</small>
-              <h2>{name}</h2>
-            </div>
+            <ProfileHeading subject={name} />
             <select
               aria-label="Profile subject"
               value={name}
@@ -772,6 +815,7 @@ export function RedditLiveReport({ data }: { data: Report }) {
                 return (
                   <details key={j.target}>
                     <summary>
+                      <Portrait subject={j.target} size={28} />
                       <b>{j.target === "General" ? "Thread" : j.target}</b>　
                       <em className={j.candidate_only ? "" : s[stance(j)]}>
                         {j.candidate_only

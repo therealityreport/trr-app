@@ -27,7 +27,7 @@ const files = buildSync({
 }).outputFiles;
 const code = (ext) => files.find((f) => f.path.endsWith(ext)).text;
 const html =
-  '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>Potomac · S11 E11 · Live discussion</title><style>body{margin:0;background:#ffffff}' +
+  '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src https://media.thereality.report/images/people/bravotv/; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><title>Potomac · S11 E11 · Live discussion</title><style>body{margin:0;background:#ffffff}' +
   code(".css") +
   '</style><main></main><script type="application/json" id="payload">' +
   JSON.stringify(data).replaceAll("<", "\\u003c") +

@@ -490,3 +490,38 @@
     font-size: 13px;
   }
 }
+
+.portrait {
+  display: inline-block;
+  vertical-align: middle;
+  object-fit: cover;
+  border-radius: 50%;
+  margin-right: 8px;
+  flex: none;
+}
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.identity .portrait {
+  border-radius: 16px;
+}
+.identity .original {
+  display: inline-block;
+  font-size: 13px;
+  margin-top: 5px;
+}
+@media (max-width: 500px) {
+  .identity .portrait {
+    width: 76px;
+    height: 76px;
+    margin-right: 2px;
+  }
+  .report th .portrait {
+    width: 28px;
+    height: 28px;
+    margin-right: 4px;
+  }
+}
