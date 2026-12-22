@@ -134,6 +134,11 @@ export const formatCountersPlain = (posts: number, comments: number): string => 
   return parts.join(", ");
 };
 
+const PARTIAL_COMMENT_PLATFORMS = new Set(["facebook", "instagram", "threads", "tiktok", "youtube"]);
+
+const readCoverageCount = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
+
 export const formatJobOutcomeNote = (job: SocialJob): string => {
   const stage = getJobStageLabel(job);
   const counters = getJobStageCounters(job);
@@ -168,6 +173,37 @@ export const formatJobOutcomeNote = (job: SocialJob): string => {
       return "The provider failed before any posts were scanned for this shard.";
     }
     return "No posts were available for this account in the selected run window.";
+  }
+  if (stage === "comments" && PARTIAL_COMMENT_PLATFORMS.has(job.platform)) {
+    const facebookCoverage = retrievalMeta?.facebook_comment_coverage as Record<string, unknown> | undefined;
+    const threadsTelemetry = retrievalMeta?.threads_ingest_telemetry as Record<string, unknown> | undefined;
+    const threadsReasons = threadsTelemetry?.comment_fetch_reasons as Record<string, unknown> | undefined;
+    const incompletePosts = Math.max(
+      readCoverageCount(retrievalMeta?.incomplete_comment_fetches),
+      job.platform === "facebook" ? readCoverageCount(facebookCoverage?.posts_partial) : 0,
+      job.platform === "threads" ? readCoverageCount(threadsReasons?.threads_replies_page_error) : 0,
+    );
+    if (commentsAuthFailed || providerErrorCode === "AUTH") {
+      const platform = PLATFORM_LABELS[job.platform] ?? job.platform;
+      return `Comment coverage is incomplete. ${platform} reported an authentication error.`;
+    }
+    if (providerErrorCode === "RATE_LIMIT") {
+      const platform = PLATFORM_LABELS[job.platform] ?? job.platform;
+      return `Comment coverage is incomplete. ${platform} limited the requests.`;
+    }
+    if (incompletePosts > 0) {
+      const posts = `${incompletePosts.toLocaleString()} ${incompletePosts === 1 ? "post" : "posts"}`;
+      if (job.platform === "facebook") {
+        const reason = readCoverageCount(facebookCoverage?.fetch_failures) > 0
+          ? "One or more page requests failed."
+          : "Coverage is limited to comments visible on the post pages.";
+        return `Facebook comment coverage is partial for ${posts}. ${reason}`;
+      }
+      return `Comment coverage is incomplete for ${posts}.`;
+    }
+    if (job.platform === "threads" && readCoverageCount(threadsTelemetry?.comment_fetch_unavailable_replies) > 0) {
+      return "Threads reply coverage is incomplete. Some replies were unavailable.";
+    }
   }
   if (stage === "comments" && observedPosts > 0 && observedComments === 0) {
     if (commentsAuthFailed || incompleteCommentFetches > 0) {
