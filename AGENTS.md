@@ -14,5 +14,6 @@ Inherit `../AGENTS.md`; it is authoritative for shared workspace policy, includi
 - Use the root Portless URLs for operator and browser workflows.
 
 ## Validation
-- Run the smallest relevant app checks; use `pnpm web:validate:quick` for web changes and `pnpm web:build` when build behavior is affected.
+- Run the smallest relevant app checks. Use `make -C .. app-validate-quick` when this repository is nested in the TRR workspace. In a standalone app checkout, use `pnpm web:validate:quick`.
+- A full build, including `pnpm web:build`, requires explicit approval in the current chat. In the TRR workspace, follow the Build Safety section in the parent workspace's `.codex/rules/trr-project.md`.
 - Include browser validation when routing, authentication, or user-visible behavior changes.
