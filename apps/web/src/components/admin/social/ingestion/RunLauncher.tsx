@@ -94,7 +94,7 @@ export function RunLauncher({
                     <h2 className="mt-2 text-2xl font-semibold text-zinc-900">Choose what this backfill should run</h2>
                     <p className="mt-2 text-sm text-zinc-500">
                       {runPlacement
-                        ? "Logged-out runs default to Comments and Media: the post listing already supplies every post field, and logged-out Post Details return nothing."
+                        ? "Logged-out runs default to Comments and Media. Select Post Details to refresh fields available from individual public posts. Availability varies by post."
                         : "Post Details, Comments, and Media all run by default inside the selected date window, so a backfill scrapes every lane to completion. Uncheck a lane only to deliberately scope it out."}
                     </p>
                   </div>

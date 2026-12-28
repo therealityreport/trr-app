@@ -405,6 +405,8 @@ describe("SocialAccountProfilePage", () => {
     render(<SocialAccountProfilePage platform="instagram" handle="bravotv" activeTab="catalog" />);
     await screen.findByRole("region", { name: "Durable Instagram ingestion" });
     fireEvent.click(screen.getByRole("button", { name: "Backfill Posts" }));
+    expect(screen.getByText(/refresh fields available from individual public posts/i)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Post Details/ })).not.toBeChecked();
     fireEvent.input(screen.getByLabelText("Instagram backfill start month"), { target: { value: "2026-01" } });
     fireEvent.input(screen.getByLabelText("Instagram backfill end month"), { target: { value: "2026-12" } });
     fireEvent.click(screen.getByRole("button", { name: "Start Backfill" }));
@@ -5838,17 +5840,16 @@ describe("SocialAccountProfilePage", () => {
           saved_metrics: {
             likes: 321,
             comments_count: 17,
-            views: 1400,
-            engagement: null,
+            views: null,
+            video_play_count: 1400,
+            ig_play_count: 0,
+            reposts: 4,
+            shares: null,
           },
           facebook_crosspost: {
-            comments_count: 742,
-            likes_count: 1200,
-            is_shared_to_fb: true,
-            post_id: "fb-post-1",
-            post_url: "https://www.facebook.com/bravotv/posts/fb-post-1",
-            observed_at: "2026-05-03T04:30:00Z",
-            source: "PolarisPostRootQuery",
+            comments_count: null,
+            likes_count: 0,
+            plays_count: 1200,
           },
           comment_completeness: {
             reported_comments: 759,
@@ -5861,6 +5862,14 @@ describe("SocialAccountProfilePage", () => {
           mentions: ["andycohen"],
           collaborators: ["bravotv"],
           tags: ["cast"],
+          post_details: {
+            people: { user_tags: [{ username: "cast", tag_x: 0, tag_y: null, decoded_native_key: "saved" }] },
+            source_flags: { "source.comments_disabled": false, "source.hidden": null },
+            metrics: {
+              fb_play_count: { value: 1200, source: "fb_play_count", observed_at: "2026-05-03T04:30:00Z" },
+            },
+          },
+          file_metadata: { ["a".repeat(64)]: { width: 1080, duration_seconds: null } },
           hosted_media_urls: ["https://cdn.example.com/post.mp4"],
           source_media_urls: ["https://instagram.example.com/post.mp4"],
         });
@@ -5906,21 +5915,31 @@ describe("SocialAccountProfilePage", () => {
     });
     expect(screen.getByText("Caption copy for the saved post.")).toBeInTheDocument();
     expect(screen.getByText("mirror-job-1")).toBeInTheDocument();
-    expect(within(screen.getByText("Engagement", { exact: true }).closest("div") as HTMLElement).getByText("Unknown")).toBeInTheDocument();
+    const instagramMetrics = within(screen.getByRole("region", { name: "Instagram engagement" }));
+    expect(within(instagramMetrics.getByText("Views").closest("div") as HTMLElement).getByText("Unknown")).toBeInTheDocument();
+    expect(within(instagramMetrics.getByText("Video plays").closest("div") as HTMLElement).getByText("1,400")).toBeInTheDocument();
+    expect(within(instagramMetrics.getByText("Instagram plays").closest("div") as HTMLElement).getByText("0")).toBeInTheDocument();
+    expect(within(instagramMetrics.getByText("Reposts").closest("div") as HTMLElement).getByText("4")).toBeInTheDocument();
+    expect(within(instagramMetrics.getByText("Shares").closest("div") as HTMLElement).getByText("Unknown")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open permalink" })).toHaveAttribute(
       "href",
       "https://www.instagram.com/p/source-1/",
     );
-    expect(screen.getByText("Facebook Crosspost")).toBeInTheDocument();
-    expect(screen.getByText("Facebook comments shown on Instagram: Unknown")).toBeInTheDocument();
+    const facebookCrosspost = within(screen.getByRole("region", { name: "Facebook Crosspost" }));
+    expect(within(facebookCrosspost.getByText("Facebook comments").closest("div") as HTMLElement).getByText("Unknown")).toBeInTheDocument();
+    expect(within(facebookCrosspost.getByText("Facebook likes").closest("div") as HTMLElement).getByText("0")).toBeInTheDocument();
+    expect(within(facebookCrosspost.getByText("Facebook plays").closest("div") as HTMLElement).getByText("1,200")).toBeInTheDocument();
+    expect(facebookCrosspost.getByText("fb_play_count")).toBeInTheDocument();
+    expect(facebookCrosspost.getByText("Facebook share state unknown")).toBeInTheDocument();
+    const people = within(screen.getByRole("region", { name: "People" }));
+    expect(people.getByText("decoded native key")).toBeInTheDocument();
+    expect(people.getByText("saved")).toBeInTheDocument();
+    expect(people.getByText("0")).toBeInTheDocument();
+    expect(people.getByText("Supplied as null")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Source flags" })).getByText("No")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "File metadata" })).getByText("1080")).toBeInTheDocument();
     expect(screen.queryByText(/Instagram-fetchable comments/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Facebook accounted outside Instagram comments/)).not.toBeInTheDocument();
-    expect(screen.getByText("Shared to Facebook")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Facebook post" })).toHaveAttribute(
-      "href",
-      "https://www.facebook.com/bravotv/posts/fb-post-1",
-    );
-    expect(screen.getByText("Facebook ID fb-post-1")).toBeInTheDocument();
   });
 
   it("ignores stale catalog detail responses after another post is opened", async () => {
