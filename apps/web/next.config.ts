@@ -76,12 +76,17 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: IS_DEV
     ? ["admin.trr.localhost", "trr.localhost", "api.trr.localhost", "localhost"]
     : undefined,
-  experimental: BUILD_WORKER_COUNT
-    ? {
-        cpus: BUILD_WORKER_COUNT,
-        staticGenerationMaxConcurrency: BUILD_WORKER_COUNT,
-      }
-    : undefined,
+  experimental: {
+    ...(BUILD_WORKER_COUNT && {
+      cpus: BUILD_WORKER_COUNT,
+      staticGenerationMaxConcurrency: BUILD_WORKER_COUNT,
+    }),
+    ...(process.env.GITHUB_ACTIONS === "true" && process.env.TRR_CI_PARALLEL_WEBPACK === "1" && {
+      webpackBuildWorker: true,
+      parallelServerCompiles: true,
+      parallelServerBuildTraces: true,
+    }),
+  },
   webpack(config) {
     config.resolve = config.resolve ?? {};
     config.resolve.alias = { ...config.resolve.alias, ...firebaseAliases };

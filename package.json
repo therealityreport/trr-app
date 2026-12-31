@@ -1,8 +1,8 @@
 {
-  "packageManager": "pnpm@11.28.9",
+  "packageManager": "pnpm@11.29.1",
   "dependencies": {
-    "firebase": "^13.2.0",
-    "firebase-admin": "^14.5.0"
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0"
   },
   "scripts": {
     "dev": "lsof -i:8000 >/dev/null 2>&1 && echo 'API already running on :8000' && pnpm run web:dev || concurrently -k -n api,web -c yellow,green \"cd ../TRR-Backend && source .venv/bin/activate && uvicorn api.main:app --reload --port 8000\" \"pnpm run web:dev\"",
@@ -35,8 +35,8 @@
   },
   "private": true,
   "devDependencies": {
-    "concurrently": "^10.0.6",
-    "firebase-tools": "^15.35.0"
+    "concurrently": "^10.1.0",
+    "firebase-tools": "^16.0.1"
   },
   "engines": {
     "node": "24.x"

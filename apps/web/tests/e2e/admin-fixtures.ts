@@ -84,7 +84,7 @@ export type MockAdminApiOptions = {
   socialGrowthByKey?: Record<string, unknown | null>;
   socialGrowthRefreshCallIdsByKey?: Record<string, string>;
   socialGrowthRefreshPollsBeforeData?: number;
-  castRoleMembersDelayMs?: number;
+  castRoleMembersGate?: Promise<void>;
   castRoleMembersStatus?: number;
   showRolesStatus?: number;
   personRefreshStreamDelayMs?: number;
@@ -348,7 +348,7 @@ export async function mockAdminApi(page: Page, options: MockAdminApiOptions = {}
     }
 
     if (castRoleMembersPathRe.test(path)) {
-      await sleep(options.castRoleMembersDelayMs ?? 0);
+      await options.castRoleMembersGate;
       if (
         typeof options.castRoleMembersStatus === "number" &&
         options.castRoleMembersStatus >= 400

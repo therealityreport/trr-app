@@ -40,20 +40,12 @@ const showRoles = [
 ];
 
 test.describe("cast + season tabs smoke (mocked)", () => {
-  const startAndWaitForCancel = async (page: Page, startButtonName: string) => {
-    const startButton = page.getByRole("button", { name: startButtonName }).first();
-    await expect(startButton).toBeVisible({ timeout: 20_000 });
-
-    // Hydration timing can swallow the first click in Next dev mode.
-    await startButton.click();
-    const cancelButton = page.getByRole("button", { name: "Cancel" }).first();
-    if (!(await cancelButton.isVisible().catch(() => false))) {
-      await page.waitForTimeout(250);
-      await startButton.click();
-    }
-
-    await expect(cancelButton).toBeVisible({ timeout: 8_000 });
-    return cancelButton;
+  const openSeasonCredits = async (page: Page) => {
+    await page.goto(`/${SHOW_ID}/s${SEASON_NUMBER}/credits`);
+    await waitForAdminReady(page);
+    // Starting on the outgoing ID route loses the in-flight operation when Next replaces it.
+    await expect(page).toHaveURL(new RegExp(`/${SHOW_SLUG}/s${SEASON_NUMBER}/credits$`));
+    await expect(page.getByText("2/2/2 cast · 0/0/0 crew · 2/2/2 visible").first()).toBeVisible();
   };
 
   const recoverCastContentAuthRace = async (page: Page) => {
@@ -67,21 +59,34 @@ test.describe("cast + season tabs smoke (mocked)", () => {
   };
 
   test("show deep-link role editor waits for cast intelligence before consuming URL params", async ({ page }) => {
+    const roles = Promise.withResolvers<void>();
     await mockAdminApi(page, {
       showCastMembers: castRows,
       seasonCastMembers: seasonCastRows,
       castRoleMembers: roleMembers,
       showRoles,
-      castRoleMembersDelayMs: 1200,
+      castRoleMembersGate: roles.promise,
     });
 
-    await page.goto(
-      `/admin/trr-shows/${SHOW_ID}?tab=cast&cast_person=${CAST_PERSON_PRIMARY_ID}&cast_open_role_editor=1`
-    );
-    await waitForAdminReady(page);
-
     const roleEditorDialog = page.getByRole("dialog", { name: "Assign cast roles" });
-    await expect(roleEditorDialog).toHaveCount(0, { timeout: 700 });
+    try {
+      // Keep the response pending across the UUID-to-slug redirect, even on a cold dev server.
+      await Promise.all([
+        page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/cast-role-members")),
+        page.goto(
+          `/admin/trr-shows/${SHOW_ID}?tab=cast&cast_person=${CAST_PERSON_PRIMARY_ID}&cast_open_role_editor=1`
+        ),
+      ]);
+      await waitForAdminReady(page);
+      await expect(page).toHaveURL((url) =>
+        url.pathname === `/${SHOW_SLUG}/credits` &&
+        url.searchParams.get("cast_person") === CAST_PERSON_PRIMARY_ID &&
+        url.searchParams.get("cast_open_role_editor") === "1"
+      );
+      await expect(roleEditorDialog).toHaveCount(0, { timeout: 700 });
+    } finally {
+      roles.resolve();
+    }
     await expect(roleEditorDialog).toBeVisible({ timeout: 12_000 });
     await expect(page).not.toHaveURL(/cast_open_role_editor=1/);
     await expect(page).not.toHaveURL(/cast_person=/);
@@ -96,20 +101,22 @@ test.describe("cast + season tabs smoke (mocked)", () => {
       personRefreshStreamDelayMs: 15_000,
     });
 
-    await page.goto(`/${SHOW_ID}/s${SEASON_NUMBER}/credits`);
-    await waitForAdminReady(page);
-
-    const firstRefreshButton = page.getByRole("button", { name: "Refresh Person" }).first();
-    const cancelButton = await startAndWaitForCancel(page, "Refresh Person");
-    try {
-      await cancelButton.click({ timeout: 2_000 });
-    } catch {
-      // The action can complete while Playwright is interacting; treat as already settled.
-    }
-
-    await expect(page.getByRole("button", { name: "Cancel" }).first()).toHaveCount(0, {
-      timeout: 8_000,
-    });
+    await openSeasonCredits(page);
+    const refreshButtons = page.getByRole("button", { name: "Refresh Person", exact: true });
+    const firstRefreshButton = refreshButtons.first();
+    await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          /^\/api\/admin\/trr-api\/people\/[^/]+\/refresh-images\/stream$/.test(new URL(request.url()).pathname)
+      ),
+      firstRefreshButton.click(),
+    ]);
+    const cancelButton = page.getByRole("button", { name: "Cancel", exact: true });
+    await expect(cancelButton).toBeVisible({ timeout: 8_000 });
+    await cancelButton.click({ timeout: 2_000 });
+    await expect(cancelButton).toHaveCount(0, { timeout: 8_000 });
+    await expect(refreshButtons).toHaveCount(seasonCastRows.length, { timeout: 8_000 });
     await expect(firstRefreshButton).toHaveText("Refresh Person", { timeout: 8_000 });
   });
 
@@ -122,11 +129,16 @@ test.describe("cast + season tabs smoke (mocked)", () => {
       showRefreshStreamDelayMs: 15_000,
     });
 
-    await page.goto(`/${SHOW_ID}/s${SEASON_NUMBER}/credits`);
-    await waitForAdminReady(page);
-
-    const cancelButton = await startAndWaitForCancel(page, "Refresh Credits");
-    await cancelButton.click();
+    await openSeasonCredits(page);
+    await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === `/api/admin/trr-api/shows/${SHOW_ID}/refresh/stream`
+      ),
+      page.getByRole("button", { name: "Refresh Credits", exact: true }).click(),
+    ]);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByText("Season cast refresh canceled.").first()).toBeVisible({
       timeout: 10_000,
     });
@@ -141,13 +153,13 @@ test.describe("cast + season tabs smoke (mocked)", () => {
       personReprocessStreamDelayMs: 15_000,
     });
 
-    await page.goto(`/${SHOW_ID}/s${SEASON_NUMBER}/credits`);
-    await waitForAdminReady(page);
-
-    // The season header is interactive before its separate cast request has resolved.
-    await expect(page.getByText("2/2/2 cast · 0/0/0 crew · 2/2/2 visible").first()).toBeVisible();
+    await openSeasonCredits(page);
     await Promise.all([
-      page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/reprocess-images/stream")),
+      page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          /^\/api\/admin\/trr-api\/people\/[^/]+\/reprocess-images\/stream$/.test(new URL(request.url()).pathname)
+      ),
       page.getByRole("button", { name: "Enrich Cast & Crew Media" }).click(),
     ]);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();

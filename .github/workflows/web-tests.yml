@@ -4,15 +4,16 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ main ]
-    paths:
-      - 'apps/web/**'
-      - 'tools/trr-api-types/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.nvmrc'
-      - 'scripts/node-baseline-smoke*'
-      - '.github/workflows/web-tests.yml'
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+# Only replace obsolete PR checks. Each main revision gets its own verification.
+concurrency:
+  group: web-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   static-unit:
@@ -43,11 +44,11 @@ jobs:
       - &bootstrap-pnpm
         name: Bootstrap the pinned package manager
         run: |
-          npm install --global corepack@0.36.0
+          npm install --global corepack@0.37.0
           corepack enable
-          corepack prepare pnpm@11.28.9 --activate
-          test "$(corepack --version)" = "0.36.0"
-          test "$(pnpm --version)" = "11.28.9"
+          corepack prepare pnpm@11.29.1 --activate
+          test "$(corepack --version)" = "0.37.0"
+          test "$(pnpm --version)" = "11.29.1"
         working-directory: .
       # Cache setup runs only after pnpm exists on the selected Node runtime.
       - &cache-pnpm
@@ -70,16 +71,15 @@ jobs:
         run: pnpm smoke:node-baseline
         working-directory: .
       - name: Test the runtime smoke modes
-        run: node --test scripts/node-baseline-smoke.test.mjs
+        run: node --test scripts/node-baseline-smoke.test.mjs scripts/pre-push.test.mjs
         working-directory: .
-      - name: Run lint
-        run: pnpm run lint
-      - name: Run targeted fandom typecheck (Node 24 full lane)
-        run: pnpm run typecheck:fandom
-      - name: Run full typecheck
-        run: pnpm run typecheck
+      - name: Verify updated dependency contracts
+        run: node --test scripts/dependency-compat.test.mjs
+        working-directory: .
       - name: Run unit tests (Node 24 full lane)
-        run: pnpm run test:ci
+        env:
+          TEST_CI_BATCH_SIZE: "64"
+        run: pnpm run test:ci --maxWorkers=3
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v7
         if: always()
@@ -88,8 +88,46 @@ jobs:
           path: apps/web/coverage
           if-no-files-found: ignore
 
+  lint-types:
+    name: Lint and type checks (Node 24)
+    runs-on: ubuntu-latest
+    defaults: *web-defaults
+    steps:
+      - uses: actions/checkout@v7
+      - *node24
+      - *bootstrap-pnpm
+      - *cache-pnpm
+      - *install-dependencies
+      - name: Cache incremental type checks and content-based lint results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            apps/web/tsconfig.typecheck.tsbuildinfo
+            apps/web/tsconfig.typecheck.fandom.tsbuildinfo
+            apps/web/.eslintcache
+          # Invalidate lint on route changes as well as dependency and config changes.
+          key: static-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*', 'apps/web/package.json', 'apps/web/src/**/page.*', 'apps/web/src/pages/**') }}-${{ github.sha }}
+          restore-keys: |
+            static-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*', 'apps/web/package.json', 'apps/web/src/**/page.*', 'apps/web/src/pages/**') }}-
+      - name: Run lint and both type checks
+        run: |
+          # Overlap independent CPU work without another checkout or install.
+          (time pnpm run lint --concurrency 2 --cache --cache-strategy content) &
+          lint_pid=$!
+          types=0
+          time pnpm run typecheck:fandom || types=$?
+          time pnpm run typecheck || types=$?
+          lint=0
+          wait "$lint_pid" || lint=$?
+          echo "Lint exit=$lint, type checks exit=$types"
+          [[ "$lint" == 0 && "$types" == 0 ]]
+
   playwright:
-    name: Playwright (Node 24)
+    name: Playwright (Node 24, shard ${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     defaults: *web-defaults
     steps:
@@ -100,9 +138,9 @@ jobs:
       - *install-dependencies
       - name: Install Playwright Chromium
         timeout-minutes: 5
-        run: pnpm exec playwright install chromium
+        run: pnpm exec playwright install chromium --only-shell
       - name: Run Playwright e2e smoke
-        run: pnpm run test:e2e
+        run: pnpm run test:e2e --workers=2 --shard=${{ matrix.shard }}/2 --reporter=list
         env:
           DEBUG: pw:webserver
           DATABASE_URL: ""
@@ -122,11 +160,49 @@ jobs:
       - uses: actions/checkout@v7
       - *node24
       - *bootstrap-pnpm
-      - *cache-pnpm
-      - *install-dependencies
+      # Restore compiler data while pnpm downloads and verifies dependencies.
+      # The FIFO carries the install exit status across steps without polling.
+      - &start-build-install
+        name: Start frozen workspace install
+        working-directory: .
+        shell: bash
+        run: |
+          mkfifo "$RUNNER_TEMP/install-result"
+          (
+            args=(--frozen-lockfile --network-concurrency=48)
+            if [[ "$GITHUB_JOB" == node-26-build ]]; then args+=(--config.engine-strict=false); fi
+            result=0
+            pnpm install "${args[@]}" || result=$?
+            echo "$result" > "$RUNNER_TEMP/install-result"
+          ) </dev/null > "$RUNNER_TEMP/install.log" 2>&1 &
+      - name: Restore incremental Next compilation data
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with: &next-cache
+          path: |
+            apps/web/.next/cache/webpack
+            apps/web/.next/cache/.tsbuildinfo
+          key: next-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-${{ hashFiles('apps/web/src/**', 'apps/web/public/**', 'apps/web/package.json', 'apps/web/scripts/**') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-
+      - &require-build-install
+        name: Require a successful frozen install
+        working-directory: .
+        shell: bash
+        run: |
+          result=$(timeout 300 cat "$RUNNER_TEMP/install-result") || result=timeout
+          cat "$RUNNER_TEMP/install.log"
+          [[ "$result" == 0 ]] || { echo "Frozen install failed ($result)" >&2; exit 1; }
+      # Next includes the server action salt in the webpack cache version. Use
+      # public test data only in these never-served builds. Do not cache .rscinfo.
+      - &test-salt
+        name: Set a repeatable test salt for disposable builds
+        run: |
+          salt=$(printf 'test-only-%s-%s' "$GITHUB_REPOSITORY" "$GITHUB_JOB" | openssl dgst -sha256 -binary | openssl base64 -A)
+          echo "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$salt" >> "$GITHUB_ENV"
       - name: Build (no DATABASE_URL)
         run: pnpm run build
-        env:
+        env: &build-env
+          TRR_CI_PARALLEL_WEBPACK: "1"
           # Unset DATABASE_URL to test build without DB
           DATABASE_URL: ""
           # Provide placeholder Firebase config for build (pages prerender during build)
@@ -140,17 +216,18 @@ jobs:
   web-ci:
     name: Web CI (Node 24 / full)
     runs-on: ubuntu-latest
-    needs: [static-unit, playwright, build]
+    needs: [static-unit, lint-types, playwright, build]
     if: always()
     steps:
       - name: Require all Node 24 jobs to succeed
         env:
           STATIC_UNIT: ${{ needs.static-unit.result }}
+          LINT_TYPES: ${{ needs.lint-types.result }}
           PLAYWRIGHT: ${{ needs.playwright.result }}
           BUILD: ${{ needs.build.result }}
         run: |
-          echo "Static and unit tests=$STATIC_UNIT, Playwright=$PLAYWRIGHT, build=$BUILD"
-          [[ "$STATIC_UNIT" == success && "$PLAYWRIGHT" == success && "$BUILD" == success ]]
+          echo "Static and unit tests=$STATIC_UNIT, lint and types=$LINT_TYPES, Playwright=$PLAYWRIGHT, build=$BUILD"
+          [[ "$STATIC_UNIT" == success && "$LINT_TYPES" == success && "$PLAYWRIGHT" == success && "$BUILD" == success ]]
 
   node-26-preview:
     name: Node 26 Preview (observational)
@@ -162,33 +239,44 @@ jobs:
       npm_config_engine_strict: "false"
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - &node26
+        uses: actions/setup-node@v7
         with:
           node-version: 26
-      - name: Bootstrap the pinned package manager
-        run: |
-          npm install --global corepack@0.36.0
-          corepack enable
-          corepack prepare pnpm@11.28.9 --activate
-          test "$(corepack --version)" = "0.36.0"
-          test "$(pnpm --version)" = "11.28.9"
+      - *bootstrap-pnpm
+      - *cache-pnpm
       - name: Install the frozen workspace dependencies
         run: pnpm install --frozen-lockfile --config.engine-strict=false
-      - name: Prove the Node 26 preview without switching runtimes
+      - &preview-smoke
+        name: Prove the Node 26 preview without switching runtimes
         run: pnpm smoke:node-baseline --mode=node26-preview
       - name: Test the smoke modes and standalone checkout
         run: node --test scripts/node-baseline-smoke.test.mjs
+      - name: Verify preview dependency contracts
+        run: node --test scripts/dependency-compat.test.mjs
       - name: Typecheck the application
         run: pnpm -C apps/web run typecheck
       - name: Exercise representative application contracts
         run: pnpm -C apps/web exec vitest run -c vitest.config.mts tests/public-identity-contract.test.ts tests/proxy-routing.test.ts
+
+  node-26-build:
+    name: Node 26 build (observational)
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      npm_config_engine_strict: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - *node26
+      - *bootstrap-pnpm
+      - *start-build-install
+      - name: Restore incremental Next compilation data
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with: *next-cache
+      - *require-build-install
+      - *preview-smoke
+      - *test-salt
       - name: Probe the web build without production credentials
         run: pnpm web:build
-        env:
-          DATABASE_URL: ""
-          NEXT_PUBLIC_FIREBASE_API_KEY: "placeholder-api-key-for-build"
-          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: "placeholder.firebaseapp.com"
-          NEXT_PUBLIC_FIREBASE_PROJECT_ID: "demo-build"
-          NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: "demo-build.firebasestorage.app"
-          NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "1234567890"
-          NEXT_PUBLIC_FIREBASE_APP_ID: "1:1234567890:web:demo-build"
+        env: *build-env
