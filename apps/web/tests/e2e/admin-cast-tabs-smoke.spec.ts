@@ -125,7 +125,9 @@ test.describe("cast + season tabs smoke (mocked)", () => {
     await page.goto(`/${SHOW_ID}/s${SEASON_NUMBER}/credits`);
     await waitForAdminReady(page);
 
-    // The header can render before the cast data or the refresh stream is ready.
+    // The ID route can show cast rows before Next replaces it with the slug route.
+    // Starting a refresh on the outgoing page loses its Cancel button on navigation.
+    await expect(page).toHaveURL(new RegExp(`/${SHOW_SLUG}/s${SEASON_NUMBER}/credits$`));
     await expect(page.getByText("2/2/2 cast · 0/0/0 crew · 2/2/2 visible").first()).toBeVisible();
     await Promise.all([
       page.waitForRequest(
