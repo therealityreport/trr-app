@@ -108,8 +108,10 @@ function fingerprint(range, selection) {
     }
   }
   const pnpm = selection.kind === 'ci' ? null : run('pnpm', ['--version'], true).trim();
+  // Per-invocation tracing IDs change on identical checks, even in the same shell.
+  const environment = Object.entries(process.env).filter(([key]) => key !== 'CODEX_TOOL_CALL_ID').sort();
   return hash.update(JSON.stringify([range, selection, process.cwd(), process.version, process.arch, process.platform,
-    pnpm, Object.entries(process.env).sort(), readFileSync(import.meta.filename, 'utf8')])).digest('hex');
+    pnpm, environment, readFileSync(import.meta.filename, 'utf8')])).digest('hex');
 }
 
 async function verify(base, head) {

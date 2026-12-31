@@ -85,10 +85,13 @@ test('real hook reuses only a clean exact success and always scans the range', t
   const first = push(tip);
   assert.equal(first.status, 0, first.stderr);
   assert.match(first.stdout, /verified fixture/);
+  env.CODEX_TOOL_CALL_ID = 'second-invocation';
   assert.match(push(tip).stdout, /Reused matching success/);
   const scans = readFileSync(join(root, '.git/scans'), 'utf8').trim().split('\n');
   assert.equal(scans.length, 2);
   assert.ok(scans.every(line => line.includes('--redact') && line.includes(base + '..' + tip)));
+  env.NODE_ENV = 'test';
+  assert.match(push(tip).stdout, /verified fixture/);
   env.SCAN_EXIT = '1';
   assert.equal(push(tip).status, 1);
   delete env.SCAN_EXIT;
