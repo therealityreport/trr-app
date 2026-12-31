@@ -48,12 +48,20 @@ every push to main and manual dispatches. Only an outdated PR run can be
 cancelled automatically. The required Node 24 aggregate checks the static,
 browser and production build jobs. The Node 26 preview stays observational.
 
-Lint runs alongside the two sequential type checks on one runner. Both
-exit codes must pass. The generated-file check still precedes all unit tests.
-Eight-file batches cut repeated startup work. Two Playwright workers share
-the existing servers and schedule whole files, keeping tests within each
-file ordered. The public project has only one spec, so splitting the two
-projects onto separate runners would duplicate setup and leave uneven work.
+Lint runs alongside both sequential type checks. Unit tests use a separate
+runner and eight-file batches after the generated-file check. Both runtimes
+exercise the pinned dependency APIs, native RE2 binding and Firebase CLI.
+Keep the scoped overrides in `pnpm-workspace.yaml` and the installed-version
+checks in `scripts/dependency-compat.test.mjs` aligned on upgrades.
+
+Two Playwright shards each use two workers. All projects and specs run,
+with file order preserved inside each spec. CI uses Turbopack dev servers
+and probes the favicon for readiness. Local Playwright keeps webpack.
+
+Both production builds still run webpack and Next type checking. Each job
+restores only its own incremental compiler data, keyed by runtime job,
+platform, lockfile and configuration. The Node 26 build and its separate
+type and contract checks can run concurrently. Both remain observational.
 
 ## Comparing runs
 
