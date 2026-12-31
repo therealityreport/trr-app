@@ -160,8 +160,11 @@ jobs:
       - uses: actions/checkout@v7
       - *node24
       - *bootstrap-pnpm
-      - *cache-pnpm
-      - *install-dependencies
+      # Restoring the 294 MB pnpm store took longer than downloading the
+      # packages while pnpm checked the frozen lockfile against supply-chain policy.
+      - name: Install workspace deps
+        working-directory: .
+        run: pnpm install --frozen-lockfile --network-concurrency=48
       - name: Restore incremental Next compilation data
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with: &next-cache
@@ -224,8 +227,7 @@ jobs:
           node-version: 26
       - *bootstrap-pnpm
       - *cache-pnpm
-      - &install-preview
-        name: Install the frozen workspace dependencies
+      - name: Install the frozen workspace dependencies
         run: pnpm install --frozen-lockfile --config.engine-strict=false
       - &preview-smoke
         name: Prove the Node 26 preview without switching runtimes
@@ -250,8 +252,8 @@ jobs:
       - uses: actions/checkout@v7
       - *node26
       - *bootstrap-pnpm
-      - *cache-pnpm
-      - *install-preview
+      - name: Install the frozen workspace dependencies
+        run: pnpm install --frozen-lockfile --config.engine-strict=false --network-concurrency=48
       - *preview-smoke
       - name: Restore incremental Next compilation data
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
