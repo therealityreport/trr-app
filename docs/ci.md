@@ -51,8 +51,7 @@ browser and production build jobs. The Node 26 preview stays observational.
 Two lint workers run alongside both sequential type checks. ESLint validates
 file contents and TypeScript reuses its incremental project data. Changes to
 the lockfile, web configuration, manifest or page routes invalidate the cache.
-Unit tests use
-a separate runner with three isolated workers and up to 64 files per batch
+Unit tests use a separate runner with three isolated workers and up to 64 files per batch
 after the generated-file check. Both runtimes
 exercise the pinned dependency APIs, native RE2 binding and Firebase CLI.
 Keep the scoped overrides in `pnpm-workspace.yaml` and the installed-version
@@ -68,8 +67,7 @@ platform, lockfile, configuration and build inputs. Next includes the server
 action encryption key in its webpack cache version. These disposable builds
 derive a public fixture from the repository and job name and never serve or
 publish their output. Keep this fixture out of releases and deployed apps.
-The Node 26 build and its separate
-type and contract checks can run concurrently. Both remain observational.
+The Node 26 build and its separate type and contract checks can run concurrently. Both remain observational.
 
 ## Comparing runs
 
@@ -81,6 +79,17 @@ runner minutes rounded up per job. Median static time was 264 seconds,
 including 95 seconds of lint and 71 seconds of unit tests. The browser
 step took 185 seconds. These runs covered 41 unit files and one browser
 worker. Compare file counts and skips because the app has since changed.
+
+For the 48-file suite, [the single-browser-job baseline](https://github.com/therealityreport/trr-app/actions/runs/52887229108)
+took 258 seconds elapsed and 770 runner seconds. [The first green split run](https://github.com/therealityreport/trr-app/actions/runs/52905748159)
+took 159 seconds and 712 runner seconds. [The next run](https://github.com/therealityreport/trr-app/actions/runs/52906259149)
+reused webpack data and populated the lint and type caches. Compilation fell
+from 78 to 42 seconds on Node 24 and from 68 to 30 seconds on Node 26.
+Lint and types determined the overall 160 seconds elapsed. Runner time fell
+to 664 seconds. All three runs recorded 650 unit passes and 20 browser passes
+with five and ten existing skips respectively. The split runs added nine
+dependency checks per runtime. Compare cold and warm runs separately because
+GitHub isolates pull request caches from the base branch.
 
 For each attempt, use the Actions run's creation and completion timestamps
 and the jobs API. Include the preview, setup and aggregate. Keep retries
