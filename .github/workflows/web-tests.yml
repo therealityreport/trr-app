@@ -157,9 +157,16 @@ jobs:
           path: |
             apps/web/.next/cache/webpack
             apps/web/.next/cache/.tsbuildinfo
-          key: next-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-${{ github.sha }}
+          key: next-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-${{ hashFiles('apps/web/src/**', 'apps/web/public/**', 'apps/web/package.json', 'apps/web/scripts/**') }}
           restore-keys: |
             next-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-
+      # Next includes the server action salt in the webpack cache version. Use
+      # public test data only in these never-served builds. Do not cache .rscinfo.
+      - &test-salt
+        name: Set a repeatable test salt for disposable builds
+        run: |
+          salt=$(printf 'test-only-%s-%s' "$GITHUB_REPOSITORY" "$GITHUB_JOB" | openssl dgst -sha256 -binary | openssl base64 -A)
+          echo "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$salt" >> "$GITHUB_ENV"
       - name: Build (no DATABASE_URL)
         run: pnpm run build
         env: &build-env
@@ -238,6 +245,7 @@ jobs:
       - name: Restore incremental Next compilation data
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with: *next-cache
+      - *test-salt
       - name: Probe the web build without production credentials
         run: pnpm web:build
         env: *build-env
