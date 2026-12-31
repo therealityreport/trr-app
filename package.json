@@ -36,7 +36,7 @@
   "private": true,
   "devDependencies": {
     "concurrently": "^10.1.0",
-    "firebase-tools": "^15.40.0"
+    "firebase-tools": "^16.0.1"
   },
   "engines": {
     "node": "24.x"

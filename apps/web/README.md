@@ -48,6 +48,7 @@ Useful overrides:
 ## Firebase Emulator (Auth + Firestore)
 
 - Enable: set `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true` (see `.env.example`). Optionally set `NEXT_PUBLIC_FIREBASE_EMULATOR_PROJECT_ID=demo-trr` so the Emulator UI shows your data.
+- The workspace Firebase CLI 16 requires JDK 25 or newer for emulators. The separate Firestore workflow keeps its existing CLI and Java versions.
 - Start emulators: from repo root run `pnpm run emulators`. This uses `firebase.json` ports (Auth `9099`, Firestore `8080`) and persists data in `.emulator-data/`.
 - Start the app against emulators: from `apps/web/`, run `pnpm run dev:emu`. Alternatively, export the env var inline: `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true pnpm run dev`.
 - Toggle back to prod: set `NEXT_PUBLIC_USE_FIREBASE_EMULATORS=false` (or use the default `dev` script) and restart the dev server.
