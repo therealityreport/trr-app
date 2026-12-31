@@ -140,7 +140,7 @@ async function verify(base, head) {
     }
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
 
-  if (selection.kind !== 'related' || selection.ci) run(process.execPath, ['--test', 'scripts/pre-push.test.mjs']);
+  if (selection.kind !== 'related' || selection.ci) run(process.execPath, ['--test', join(import.meta.dirname, 'pre-push.test.mjs')]);
   const pnpm = (...args) => run('pnpm', ['-C', 'apps/web', ...args]);
   let matches = null;
   if (selection.kind === 'related') {
