@@ -48,7 +48,7 @@ every push to main and manual dispatches. Only an outdated PR run can be
 cancelled automatically. The required Node 24 aggregate checks the static,
 browser and production build jobs. The Node 26 preview stays observational.
 
-Two lint workers run in a separate job from the Fandom and application type checks. ESLint validates
+The required static job checks Fandom types. Lint and application types run independently. Only the two Next builds filter the frozen install to the web app and its dependencies. ESLint validates
 file contents and TypeScript reuses its incremental project data. Changes to
 the lockfile, web configuration, manifest or page routes invalidate the cache.
 Unit tests use a separate runner with three isolated workers and up to 64 files per batch

@@ -76,6 +76,8 @@ jobs:
       - name: Verify updated dependency contracts
         run: node --test scripts/dependency-compat.test.mjs
         working-directory: .
+      - name: Check Fandom types
+        run: pnpm run typecheck:fandom
       - name: Run unit tests (Node 24 full lane)
         env:
           TEST_CI_BATCH_SIZE: "64"
@@ -124,12 +126,9 @@ jobs:
         with:
           path: |
             apps/web/tsconfig.tsbuildinfo
-            apps/web/tsconfig.typecheck.fandom.tsbuildinfo
           key: types-node24-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-${{ github.sha }}
           restore-keys: |
             types-node24-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-
-      - name: Check Fandom types
-        run: pnpm run typecheck:fandom
       # The production project includes application sources and Next's route
       # validators. tsconfig.typecheck.json alone excludes generated types.
       - &check-production-types
@@ -187,7 +186,7 @@ jobs:
         run: |
           mkfifo "$RUNNER_TEMP/install-result"
           (
-            args=(--frozen-lockfile --network-concurrency=48)
+            args=(--filter './apps/web...' --frozen-lockfile --network-concurrency=48)
             if [[ "$GITHUB_JOB" == node-26-build ]]; then args+=(--config.engine-strict=false); fi
             result=0
             pnpm install "${args[@]}" || result=$?
