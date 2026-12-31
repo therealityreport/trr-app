@@ -44,11 +44,11 @@ jobs:
       - &bootstrap-pnpm
         name: Bootstrap the pinned package manager
         run: |
-          npm install --global corepack@0.36.0
+          npm install --global corepack@0.37.0
           corepack enable
-          corepack prepare pnpm@11.28.9 --activate
-          test "$(corepack --version)" = "0.36.0"
-          test "$(pnpm --version)" = "11.28.9"
+          corepack prepare pnpm@11.29.1 --activate
+          test "$(corepack --version)" = "0.37.0"
+          test "$(pnpm --version)" = "11.29.1"
         working-directory: .
       # Cache setup runs only after pnpm exists on the selected Node runtime.
       - &cache-pnpm
@@ -176,11 +176,11 @@ jobs:
           node-version: 26
       - name: Bootstrap the pinned package manager
         run: |
-          npm install --global corepack@0.36.0
+          npm install --global corepack@0.37.0
           corepack enable
-          corepack prepare pnpm@11.28.9 --activate
-          test "$(corepack --version)" = "0.36.0"
-          test "$(pnpm --version)" = "11.28.9"
+          corepack prepare pnpm@11.29.1 --activate
+          test "$(corepack --version)" = "0.37.0"
+          test "$(pnpm --version)" = "11.29.1"
       - name: Install the frozen workspace dependencies
         run: pnpm install --frozen-lockfile --config.engine-strict=false
       - name: Prove the Node 26 preview without switching runtimes
