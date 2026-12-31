@@ -125,8 +125,17 @@ test.describe("cast + season tabs smoke (mocked)", () => {
     await page.goto(`/${SHOW_ID}/s${SEASON_NUMBER}/credits`);
     await waitForAdminReady(page);
 
-    const cancelButton = await startAndWaitForCancel(page, "Refresh Credits");
-    await cancelButton.click();
+    // The header can render before the cast data or the refresh stream is ready.
+    await expect(page.getByText("2/2/2 cast · 0/0/0 crew · 2/2/2 visible").first()).toBeVisible();
+    await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === `/api/admin/trr-api/shows/${SHOW_ID}/refresh/stream`
+      ),
+      page.getByRole("button", { name: "Refresh Credits", exact: true }).click(),
+    ]);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByText("Season cast refresh canceled.").first()).toBeVisible({
       timeout: 10_000,
     });
