@@ -48,7 +48,10 @@ every push to main and manual dispatches. Only an outdated PR run can be
 cancelled automatically. The required Node 24 aggregate checks the static,
 browser and production build jobs. The Node 26 preview stays observational.
 
-Two lint workers run alongside both sequential type checks. Unit tests use
+Two lint workers run alongside both sequential type checks. ESLint validates
+file contents and TypeScript reuses its incremental project data. Changes to
+the lockfile, web configuration, manifest or page routes invalidate the cache.
+Unit tests use
 a separate runner with three isolated workers and up to 64 files per batch
 after the generated-file check. Both runtimes
 exercise the pinned dependency APIs, native RE2 binding and Firebase CLI.
@@ -61,7 +64,11 @@ and probes the favicon for readiness. Local Playwright keeps webpack.
 
 Both production builds still run webpack and Next type checking. Each job
 restores only its own incremental compiler data, keyed by runtime job,
-platform, lockfile and configuration. The Node 26 build and its separate
+platform, lockfile, configuration and build inputs. Next includes the server
+action encryption key in its webpack cache version. These disposable builds
+derive a public fixture from the repository and job name and never serve or
+publish their output. Keep this fixture out of releases and deployed apps.
+The Node 26 build and its separate
 type and contract checks can run concurrently. Both remain observational.
 
 ## Comparing runs

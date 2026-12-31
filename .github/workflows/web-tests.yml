@@ -98,10 +98,21 @@ jobs:
       - *bootstrap-pnpm
       - *cache-pnpm
       - *install-dependencies
+      - name: Cache incremental type checks and content-based lint results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            apps/web/tsconfig.typecheck.tsbuildinfo
+            apps/web/tsconfig.typecheck.fandom.tsbuildinfo
+            apps/web/.eslintcache
+          # Invalidate lint on route changes as well as dependency and config changes.
+          key: static-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*', 'apps/web/package.json', 'apps/web/src/**/page.*', 'apps/web/src/pages/**') }}-${{ github.sha }}
+          restore-keys: |
+            static-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*', 'apps/web/package.json', 'apps/web/src/**/page.*', 'apps/web/src/pages/**') }}-
       - name: Run lint and both type checks
         run: |
           # Overlap independent CPU work without another checkout or install.
-          (time pnpm run lint --concurrency 2) &
+          (time pnpm run lint --concurrency 2 --cache --cache-strategy content) &
           lint_pid=$!
           types=0
           time pnpm run typecheck:fandom || types=$?
