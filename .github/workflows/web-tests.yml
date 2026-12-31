@@ -78,8 +78,8 @@ jobs:
         working-directory: .
       - name: Run unit tests (Node 24 full lane)
         env:
-          TEST_CI_BATCH_SIZE: "8"
-        run: pnpm run test:ci --maxWorkers=2
+          TEST_CI_BATCH_SIZE: "64"
+        run: pnpm run test:ci --maxWorkers=3
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v7
         if: always()
@@ -101,7 +101,7 @@ jobs:
       - name: Run lint and both type checks
         run: |
           # Overlap independent CPU work without another checkout or install.
-          (time pnpm run lint) &
+          (time pnpm run lint --concurrency 2) &
           lint_pid=$!
           types=0
           time pnpm run typecheck:fandom || types=$?
@@ -127,7 +127,7 @@ jobs:
       - *install-dependencies
       - name: Install Playwright Chromium
         timeout-minutes: 5
-        run: pnpm exec playwright install chromium
+        run: pnpm exec playwright install chromium --only-shell
       - name: Run Playwright e2e smoke
         run: pnpm run test:e2e --workers=2 --shard=${{ matrix.shard }}/2 --reporter=list
         env:

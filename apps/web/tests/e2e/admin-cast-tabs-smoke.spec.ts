@@ -67,21 +67,34 @@ test.describe("cast + season tabs smoke (mocked)", () => {
   };
 
   test("show deep-link role editor waits for cast intelligence before consuming URL params", async ({ page }) => {
+    const roles = Promise.withResolvers<void>();
     await mockAdminApi(page, {
       showCastMembers: castRows,
       seasonCastMembers: seasonCastRows,
       castRoleMembers: roleMembers,
       showRoles,
-      castRoleMembersDelayMs: 1200,
+      castRoleMembersGate: roles.promise,
     });
 
-    await page.goto(
-      `/admin/trr-shows/${SHOW_ID}?tab=cast&cast_person=${CAST_PERSON_PRIMARY_ID}&cast_open_role_editor=1`
-    );
-    await waitForAdminReady(page);
-
     const roleEditorDialog = page.getByRole("dialog", { name: "Assign cast roles" });
-    await expect(roleEditorDialog).toHaveCount(0, { timeout: 700 });
+    try {
+      // Keep the response pending across the UUID-to-slug redirect, even on a cold dev server.
+      await Promise.all([
+        page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/cast-role-members")),
+        page.goto(
+          `/admin/trr-shows/${SHOW_ID}?tab=cast&cast_person=${CAST_PERSON_PRIMARY_ID}&cast_open_role_editor=1`
+        ),
+      ]);
+      await waitForAdminReady(page);
+      await expect(page).toHaveURL((url) =>
+        url.pathname === `/${SHOW_SLUG}/credits` &&
+        url.searchParams.get("cast_person") === CAST_PERSON_PRIMARY_ID &&
+        url.searchParams.get("cast_open_role_editor") === "1"
+      );
+      await expect(roleEditorDialog).toHaveCount(0, { timeout: 700 });
+    } finally {
+      roles.resolve();
+    }
     await expect(roleEditorDialog).toBeVisible({ timeout: 12_000 });
     await expect(page).not.toHaveURL(/cast_open_role_editor=1/);
     await expect(page).not.toHaveURL(/cast_person=/);
