@@ -4,15 +4,16 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ main ]
-    paths:
-      - 'apps/web/**'
-      - 'tools/trr-api-types/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - '.nvmrc'
-      - 'scripts/node-baseline-smoke*'
-      - '.github/workflows/web-tests.yml'
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+# Only replace obsolete PR checks. Each main revision gets its own verification.
+concurrency:
+  group: web-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   static-unit:
@@ -70,16 +71,24 @@ jobs:
         run: pnpm smoke:node-baseline
         working-directory: .
       - name: Test the runtime smoke modes
-        run: node --test scripts/node-baseline-smoke.test.mjs
+        run: node --test scripts/node-baseline-smoke.test.mjs scripts/pre-push.test.mjs
         working-directory: .
-      - name: Run lint
-        run: pnpm run lint
-      - name: Run targeted fandom typecheck (Node 24 full lane)
-        run: pnpm run typecheck:fandom
-      - name: Run full typecheck
-        run: pnpm run typecheck
+      - name: Run lint and both type checks
+        run: |
+          # Overlap independent CPU work without another checkout or install.
+          (time pnpm run lint) &
+          lint_pid=$!
+          types=0
+          time pnpm run typecheck:fandom || types=$?
+          time pnpm run typecheck || types=$?
+          lint=0
+          wait "$lint_pid" || lint=$?
+          echo "Lint exit=$lint, type checks exit=$types"
+          [[ "$lint" == 0 && "$types" == 0 ]]
       - name: Run unit tests (Node 24 full lane)
-        run: pnpm run test:ci
+        env:
+          TEST_CI_BATCH_SIZE: "8"
+        run: pnpm run test:ci --maxWorkers=2
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v7
         if: always()
@@ -102,7 +111,7 @@ jobs:
         timeout-minutes: 5
         run: pnpm exec playwright install chromium
       - name: Run Playwright e2e smoke
-        run: pnpm run test:e2e
+        run: pnpm run test:e2e --workers=2
         env:
           DEBUG: pw:webserver
           DATABASE_URL: ""

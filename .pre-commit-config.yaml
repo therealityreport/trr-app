@@ -3,11 +3,11 @@
 # One-time setup:
 #   uv tool install pre-commit   # or: pipx install pre-commit
 #   pre-commit install                       # commit-stage hooks
-#   pre-commit install --hook-type pre-push  # enables the eslint pre-push gate
+#   node scripts/pre-push.mjs --install     # requires Gitleaks CLI, see docs/ci.md
 #
 # Commit-stage hooks (gitleaks, ruff) run only on STAGED files and stay fast.
-# The eslint hook runs at PRE-PUSH (not per-commit) because the Next.js lint
-# pass is heavy; it only runs when apps/web TypeScript changed.
+# Existing pre-commit-managed pre-push installations retain their eslint gate.
+# Follow docs/ci.md before combining hooks. Do not overwrite an existing hook.
 #
 # gitleaks auto-discovers .gitleaks.toml if present; ruff reuses ./ruff.toml
 # (TRR-APP's Python is the repo-map generator scripts only).
