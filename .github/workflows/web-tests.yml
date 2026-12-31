@@ -76,6 +76,8 @@ jobs:
       - name: Verify updated dependency contracts
         run: node --test scripts/dependency-compat.test.mjs
         working-directory: .
+      - name: Check Fandom types
+        run: pnpm run typecheck:fandom
       - name: Run unit tests (Node 24 full lane)
         env:
           TEST_CI_BATCH_SIZE: "64"
@@ -88,8 +90,8 @@ jobs:
           path: apps/web/coverage
           if-no-files-found: ignore
 
-  lint-types:
-    name: Lint and type checks (Node 24)
+  lint:
+    name: Lint (Node 24)
     runs-on: ubuntu-latest
     defaults: *web-defaults
     steps:
@@ -98,29 +100,44 @@ jobs:
       - *bootstrap-pnpm
       - *cache-pnpm
       - *install-dependencies
-      - name: Cache incremental type checks and content-based lint results
+      - name: Cache content-based lint results
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: |
-            apps/web/tsconfig.typecheck.tsbuildinfo
-            apps/web/tsconfig.typecheck.fandom.tsbuildinfo
-            apps/web/.eslintcache
+          path: apps/web/.eslintcache
           # Invalidate lint on route changes as well as dependency and config changes.
           key: static-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*', 'apps/web/package.json', 'apps/web/src/**/page.*', 'apps/web/src/pages/**') }}-${{ github.sha }}
           restore-keys: |
             static-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*', 'apps/web/package.json', 'apps/web/src/**/page.*', 'apps/web/src/pages/**') }}-
-      - name: Run lint and both type checks
+      - name: Run lint
+        run: pnpm run lint --concurrency 2 --cache --cache-strategy content
+
+  types:
+    name: Application and generated route types (Node 24)
+    runs-on: ubuntu-latest
+    defaults: *web-defaults
+    steps:
+      - uses: actions/checkout@v7
+      - *node24
+      - *bootstrap-pnpm
+      - *cache-pnpm
+      - *install-dependencies
+      - name: Cache incremental type checks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            apps/web/tsconfig.tsbuildinfo
+          key: types-node24-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-${{ github.sha }}
+          restore-keys: |
+            types-node24-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-
+      # The production project includes application sources and Next's route
+      # validators. tsconfig.typecheck.json alone excludes generated types.
+      - &check-production-types
+        name: Check application and generated Next types
+        working-directory: apps/web
         run: |
-          # Overlap independent CPU work without another checkout or install.
-          (time pnpm run lint --concurrency 2 --cache --cache-strategy content) &
-          lint_pid=$!
-          types=0
-          time pnpm run typecheck:fandom || types=$?
-          time pnpm run typecheck || types=$?
-          lint=0
-          wait "$lint_pid" || lint=$?
-          echo "Lint exit=$lint, type checks exit=$types"
-          [[ "$lint" == 0 && "$types" == 0 ]]
+          pnpm exec next typegen
+          test -s .next/types/validator.ts
+          pnpm exec tsc --noEmit -p tsconfig.json
 
   playwright:
     name: Playwright (Node 24, shard ${{ matrix.shard }}/2)
@@ -169,7 +186,7 @@ jobs:
         run: |
           mkfifo "$RUNNER_TEMP/install-result"
           (
-            args=(--frozen-lockfile --network-concurrency=48)
+            args=(--filter './apps/web...' --frozen-lockfile --network-concurrency=48)
             if [[ "$GITHUB_JOB" == node-26-build ]]; then args+=(--config.engine-strict=false); fi
             result=0
             pnpm install "${args[@]}" || result=$?
@@ -180,7 +197,6 @@ jobs:
         with: &next-cache
           path: |
             apps/web/.next/cache/webpack
-            apps/web/.next/cache/.tsbuildinfo
           key: next-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-${{ hashFiles('apps/web/src/**', 'apps/web/public/**', 'apps/web/package.json', 'apps/web/scripts/**') }}
           restore-keys: |
             next-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/*config*') }}-
@@ -203,6 +219,7 @@ jobs:
         run: pnpm run build
         env: &build-env
           TRR_CI_PARALLEL_WEBPACK: "1"
+          TRR_CI_SEPARATE_TYPECHECK: "1"
           # Unset DATABASE_URL to test build without DB
           DATABASE_URL: ""
           # Provide placeholder Firebase config for build (pages prerender during build)
@@ -216,18 +233,19 @@ jobs:
   web-ci:
     name: Web CI (Node 24 / full)
     runs-on: ubuntu-latest
-    needs: [static-unit, lint-types, playwright, build]
+    needs: [static-unit, lint, types, playwright, build]
     if: always()
     steps:
       - name: Require all Node 24 jobs to succeed
         env:
           STATIC_UNIT: ${{ needs.static-unit.result }}
-          LINT_TYPES: ${{ needs.lint-types.result }}
+          LINT: ${{ needs.lint.result }}
+          TYPES: ${{ needs.types.result }}
           PLAYWRIGHT: ${{ needs.playwright.result }}
           BUILD: ${{ needs.build.result }}
         run: |
-          echo "Static and unit tests=$STATIC_UNIT, lint and types=$LINT_TYPES, Playwright=$PLAYWRIGHT, build=$BUILD"
-          [[ "$STATIC_UNIT" == success && "$LINT_TYPES" == success && "$PLAYWRIGHT" == success && "$BUILD" == success ]]
+          echo "Static and unit tests=$STATIC_UNIT, lint=$LINT, types=$TYPES, Playwright=$PLAYWRIGHT, build=$BUILD"
+          [[ "$STATIC_UNIT" == success && "$LINT" == success && "$TYPES" == success && "$PLAYWRIGHT" == success && "$BUILD" == success ]]
 
   node-26-preview:
     name: Node 26 Preview (observational)
@@ -254,8 +272,7 @@ jobs:
         run: node --test scripts/node-baseline-smoke.test.mjs
       - name: Verify preview dependency contracts
         run: node --test scripts/dependency-compat.test.mjs
-      - name: Typecheck the application
-        run: pnpm -C apps/web run typecheck
+      - *check-production-types
       - name: Exercise representative application contracts
         run: pnpm -C apps/web exec vitest run -c vitest.config.mts tests/public-identity-contract.test.ts tests/proxy-routing.test.ts
 
