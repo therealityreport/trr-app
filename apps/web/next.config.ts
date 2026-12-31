@@ -67,6 +67,14 @@ const nextConfig: NextConfig = {
   skipProxyUrlNormalize: true,
   reactStrictMode: true,
   typedRoutes: TYPED_ROUTES_ENABLED,
+  // Web Tests runs next typegen and the production tsconfig in parallel with
+  // each disposable build. All other builds retain Next's built-in check.
+  ...(process.env.GITHUB_ACTIONS === "true" &&
+    process.env.GITHUB_WORKFLOW === "Web Tests" &&
+    (process.env.GITHUB_JOB === "build" || process.env.GITHUB_JOB === "node-26-build") &&
+    process.env.TRR_CI_SEPARATE_TYPECHECK === "1" && {
+      typescript: { ignoreBuildErrors: true },
+    }),
   distDir: DIST_DIR,
   outputFileTracingIncludes: {
     "/api/admin/design-docs/nyt-homepage-preview": [
